@@ -33,3 +33,10 @@ No `.env` exists in the repo. `turbo.json` declares `globalEnv: ["NEST_API_URL",
 
 ## Conventions
 - TypeScript throughout; eslint flat config via `@repo/eslint-config`; prettier formatting; turbo remote cache disabled locally by default (`.turbo/` is gitignored).
+
+## Codebase Map Maintenance
+- Maintain `docs/CODEBASE_MAP.md` as the concise source of truth for existing functions/modules, implemented UI/design components, and data/event wiring.
+- After any task that adds, renames, refactors, or deletes code or styles, update `docs/CODEBASE_MAP.md` in the same turn.
+- Always **remove** entries for deleted files, functions, routes, props, or tokens—never leave "deprecated/removed" ghosts unless still present in code.
+- Keep entries factual and file-backed; if unsure about an uninspected area, mark it `UNVERIFIED` rather than guessing.
+- Do not dump raw symbol lists or full source snippets; summarize responsibilities, exports, and connections.

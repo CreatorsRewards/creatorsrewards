@@ -4,7 +4,13 @@ export const ROUTES = {
   signIn: "/sign-in",
   signUp: "/sign-up",
   discovery: "/discovery",
+  campaigns: "/creator/campaigns",
 } as const;
+
+/** A single creator campaign, e.g. /creator/campaigns/glowskin-ugc */
+export function campaignDetailHref(id: string): string {
+  return `${ROUTES.campaigns}/${encodeURIComponent(id)}`;
+}
 
 const withQuery = (
   path: string,

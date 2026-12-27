@@ -1,125 +1,84 @@
-# Plan: Implement Home and Discovery pages from Figma design
+# Plan: Fetch Figma node 2271-2606 with a Personal Access Token and implement the screen
 
 **Figma file:** `DVtgRhderukJNou2871YwW` / `creators-rewards`
-**Target node:** `2271-2534`
-**Prerequisite:** Figma cloud MCP at `https://mcp.figma.com/mcp`. Update `.kilo/kilo.jsonc` to point at the cloud endpoint instead of local Desktop:
+**Target node:** `2271-2606`
+**Auth path:** Figma REST API with the user's personal access token (`X-Figma-Token` header).
+The Figma cloud MCP at `https://mcp.figma.com/mcp` (`.kilo/kilo.jsonc`) remains `status=needs_auth` (OAuth not completed), so no Figma MCP tools are exposed. REST + PAT is the working path (already used for nodes `2271-2534` and `2271-2587`).
 
-```json
-{
-  "mcp": {
-    "figma": {
-      "type": "http",
-      "url": "https://mcp.figma.com/mcp"
-    }
-  }
-}
+**Secret handling:** the PAT was supplied by the user in this session. Do **not** write it into git-tracked files (`.kilo/plans/*` and `.kilo/kilo.jsonc` are tracked) and do not commit it. Pass it inline as an env var for the curl call, or put `FIGMA_TOKEN=<pat>` in the gitignored `.env` and source it. If the implementing agent cannot see the token, ask the user for it.
+
+## Context (verified in repo)
+
+- `/creator/*` routes inherit `apps/web/app/creator/layout.tsx` (renders `CreatorSidebar` + `CreatorBottomNav`).
+- `apps/web/app/components/creator/CreatorNav.tsx:24-31` defines `NAV_ITEMS`: Dashboard `/creator`, Campaigns `/creator/campaigns`, Earnings `/creator/earnings`, My Videos `/creator/uploads`, Analytics `/creator/analytics`, Profile `/creator/profile`.
+- `apps/web/app/creator/page.tsx` = Home dashboard using `EarningsCard`, `VerificationBanner`, `SectionHeader`, `ActiveCampaignCard`, `CampaignMatchCard` from `apps/web/app/components/creator/DashboardParts.tsx` (dummy data, `dynamic = "force-dynamic"`).
+- `apps/web/app/components/creator/DashboardParts.tsx:192,251` link cards to `/creator/campaigns/${campaign.id}` — no `[id]` dynamic route exists yet.
+- `apps/web/app/discovery/page.tsx` = Discover screen (filter chips, search, 3 campaign cards) with its own `apps/web/app/discovery/layout.tsx` wrapping `CreatorLayout`.
+- `apps/web/app/creator/campaigns/page.tsx` currently re-renders `DiscoveryPage` (known gap).
+- Stub routes `apps/web/app/creator/{earnings,uploads,analytics,profile}/page.tsx` wrap `<CreatorLayout>` internally even though `apps/web/app/creator/layout.tsx` already wraps them — this double-renders sidebar/bottom nav; fix when editing those pages.
+- Figma tokens live in `apps/web/app/globals.css`: `--figma-bg-page: #fafafa`, `--figma-text-primary: #1c1917`, `--figma-pink: #fa7085`, `--figma-growth-pill: #d1fae5`, `--figma-verification-bg: #ffdebf`, `--figma-brand-icon-bg: #bae6fd`. Fonts: `--font-display` (Clash Display), `--font-body` (Cabinet Grotesk). Tailwind v4 variable syntax: `bg-(--figma-pink)`, `font-(family-name:--font-body)`.
+- `@/*` alias resolves to `apps/web/*` (`@/components/...`, `@/app/...`, `@/lib/...`).
+- `apps/web/lib/routes.ts` holds `ROUTES` (`home`, `signIn`, `signUp`, `discovery`, `campaigns`) + `signUpHref`/`signInHref`.
+- `AGENTS.md` requires updating `docs/CODEBASE_MAP.md` in the same turn as code changes, preserving its existing section structure.
+
+## Ordered tasks
+
+### 1. Fetch the design data (PAT)
+
+```bash
+# Token is in the user's session message (figd_...). Do not persist it to tracked files.
+curl -s -H "X-Figma-Token: $FIGMA_TOKEN" \
+  "https://api.figma.com/v1/files/DVtgRhderukJNou2871YwW/nodes?ids=2271-2606" \
+  -o /tmp/figma_2606.json
 ```
 
-Restart Kilo after saving so it connects to the cloud MCP. Verify connectivity before proceeding to Phase 1.
+- Endpoint: `https://api.figma.com/v1/files/:file_key/nodes?ids=<node-id>`; node ids may be passed as `2271-2606` (response JSON keys use `2271:2606`).
+- A `401`/`403` means the PAT is invalid/expired → ask the user for a fresh token; do not guess.
 
-## Current codebase state (verified)
+### 2. Parse the node (same extraction as nodes 2271-2534 / 2271-2587)
 
-| Area | Path | Notes |
-|------|------|-------|
-| Home page route | `apps/web/app/(landing)/page.tsx` | Renders `LandingPage` component |
-| Home layout | `apps/web/app/(landing)/layout.tsx` | Wraps with `Navbar` + `Footer` |
-| Landing page component | `apps/web/components/landing/LandingPage.tsx` | Sections: Hero, StatsTicker, CreatorSection, BrandSection, HowItWorksSection, ParallaxShowcaseSection, EarningsCalculator, WhyCreatorsRewards, CampaignPreviewSection |
-| Landing sections | `apps/web/components/landing/sections/` | 9 section components + showcase sub-components |
-| UI primitives | `apps/web/components/ui/` | Button, Logo, BackButton, ChoiceOption |
-| Layouts | `apps/web/components/layouts/` | Navbar, Footer, MobileMenu, nav-links.ts, footer-links.ts |
-| Backgrounds | `apps/web/components/background/` | DynamicScrollBackground, InteractiveGridBackground, etc. |
-| Animations | `apps/web/components/animation/AnimatedComponents.tsx` | ClipPathReveal, TextRotator |
-| API content types | `apps/web/lib/api/types.ts` | `LandingContent` and sub-interfaces |
-| Static landing content | `apps/web/lib/api/landing.ts` | Aggregates all section data |
-| Routes | `apps/web/lib/routes.ts` | Only `home`, `signIn`, `signUp` defined |
-| Path alias | `@/*` → `./*` from `apps/web/` | tsconfig `paths` |
-| Tech stack | Next.js 16 App Router, Tailwind CSS v4, React 19, motion, lucide-react | Tailwind config uses CSS variables (`--cr-pink`, `--cr-yellow`, etc.) in `globals.css` |
-| Design tokens | `apps/web/app/globals.css` | Matcha & Coral palette; `--cr-pink`, `--cr-yellow`, `--cr-blush`, `--cr-dark`, `--cr-orange`, `--cr-purple`, `--cr-green` |
+Use `python3` on `/tmp/figma_2606.json` to dump:
+- document/frame name, type, `absoluteBoundingBox`, child tree names/types;
+- every `TEXT` node: `characters`, `style.fontFamily`, `fontWeight`, `fontSize`, `lineHeightPx`, fills;
+- all `fills`/`strokes`: RGBA + `boundVariables.color.id` (variable IDs);
+- layout props: `layoutMode`, `itemSpacing`, padding (`paddingTop/Bottom/Left/Right`), widths/heights;
+- `styles` map (e.g. `body/small` → `var(--cr-text-body-small)`).
+- If the response is truncated, fetch child nodes individually with `?ids=<child-id>`.
 
-**No Discovery page exists.** No route, no component, no entry in `ROUTES` or `NAV_LINKS`.
+### 3. Identify the screen and map to a route
 
-## Open decisions (require user confirmation before implementation)
+Determine the frame's purpose from its name/structure. Likely candidates and targets:
+- Campaign detail → create `apps/web/app/creator/campaigns/[id]/page.tsx` (cards already link here)
+- Earnings → `apps/web/app/creator/earnings/page.tsx`
+- My Videos → `apps/web/app/creator/uploads/page.tsx`
+- Analytics → `apps/web/app/creator/analytics/page.tsx`
+- Profile → `apps/web/app/creator/profile/page.tsx`
+- Campaigns list → fix `apps/web/app/creator/campaigns/page.tsx` (renders `DiscoveryPage` today)
+- Unknown/new screen → create a page under `apps/web/app/creator/...`, add path to `ROUTES` in `apps/web/lib/routes.ts`; update `NAV_ITEMS` only if the design's tab bar differs.
+- If the screen or its route is genuinely ambiguous after parsing, ask the user before creating a new route.
 
-1. **Does Figma node `2271-2534` contain both Home and Discovery frames, or just one?** The plan below assumes both are present as separate frames within that node.
-2. **What route should Discovery use?** Recommended: `/discovery` as a new top-level route (parallel to `/`).
-3. **Should Discovery be added to Navbar `NAV_LINKS`?** Recommended: yes, if the design shows a Discovery nav entry.
-4. **What specific design elements differ from the current Home?** Colors, typography, layout, components — must be extracted from Figma via MCP `get_design_context` and `get_screenshot`.
+### 4. Implement the screen
 
-## Implementation steps
+- Pages under `/creator/*` must **not** wrap `CreatorLayout` again (layout comes from `apps/web/app/creator/layout.tsx`). When modifying the stub pages above, remove their inner `<CreatorLayout>` wrapper to fix the double-nav bug.
+- Reuse `apps/web/app/components/creator/DashboardParts.tsx` components (`CampaignMatchCard`, `ActiveCampaignCard`, `EarningsCard`, `SectionHeader`, `VerificationBanner`) where the design matches; add new components under `apps/web/app/components/creator/` if needed.
+- Use existing `--figma-*` CSS variables and `font-(family-name:--font-display|--font-body)` classes (Tailwind v4 syntax). No new icon libraries — use `lucide-react` icons already used in `DashboardParts.tsx`/`CreatorNav.tsx`.
+- Apply Figma typography (Cabinet Grotesk body / Clash Display display), spacing, radii (`rounded-3xl`, `border-black/10`), and mobile-first responsive behavior (390px base frame, `sm:`/`lg:` grids as used in `apps/web/app/discovery/page.tsx`).
+- Interactive elements (filter chips, search, tabs, presses) follow the `"use client"` + `useState` pattern in `apps/web/app/discovery/page.tsx`.
+- Use exact text/content from the Figma node. Follow the existing dummy-data pattern (clearly marked, like `apps/web/app/creator/page.tsx`) since no real campaign API integration exists yet.
 
-### Phase 1: Inspect Figma design (requires MCP connection)
+### 5. Validate
 
-0. Confirm `.kilo/kilo.jsonc` points at `https://mcp.figma.com/mcp` and Kilo is restarted. Verify MCP connectivity by calling any Figma tool.
-1. Run `get_design_context(fileKey="DVtgRhderukJNou2871YwW", nodeId="2271-2534")` to get the full node structure.
-2. Run `get_metadata(fileKey="DVtgRhderukJNou2871YwW", nodeId="2271-2534")` if context is truncated, to identify child node IDs for Home and Discovery frames.
-3. For each major section (Home hero, Home sections, Discovery hero, Discovery content, etc.), run `get_design_context` with the specific child node ID.
-4. Run `get_screenshot(fileKey="DVtgRhderukJNou2871YwW", nodeId="2271-2534")` for visual reference (and per-frame screenshots if available).
-5. Download any assets (images, icons, SVGs) returned by the MCP assets endpoint. Cloud MCP may return asset URLs directly — use them as-is.
+- `pnpm --filter web lint` (web runs `eslint --max-warnings 0`; note pre-existing warnings in unrelated files — ensure no new errors/warnings from touched files)
+- `pnpm --filter web check-types` (runs `next typegen && tsc --noEmit`)
+- `pnpm --filter web build` (Next 16 / Turbopack; confirm new route compiles)
+- Optional: `pnpm --filter web dev` for visual check of the route.
 
-### Phase 2: Update Home page to match Figma
+### 6. Update docs
 
-6. Compare current `LandingPage` sections against Figma Home design. Identify sections that need restructuring, restyling, or replacement.
-7. Update section components in `apps/web/components/landing/sections/` to match Figma specs (colors, typography, spacing, layout, interactive states).
-8. Update `LandingPage.tsx` composition if section order or structure changes.
-9. Update `globals.css` design tokens if Figma introduces new colors or typography values (add `--cr-*` variables, update existing ones).
-10. Update `Navbar`/`nav-links.ts` if Figma Home design shows different navigation.
-11. Update `apps/web/lib/api/landing.ts` and `types.ts` if content data shape changes.
+- Update `docs/CODEBASE_MAP.md`: add entries for new/modified pages, components, routes, and remove deleted/renamed ones (keep the existing 4-section outline; link to file paths/lines).
 
-### Phase 3: Create Discovery page
+## Out of scope
 
-12. Create route file: `apps/web/app/discovery/page.tsx` (or under a route group if Figma shows it shares layout).
-13. Create layout if Discovery needs a different shell (e.g., no Footer, different Navbar).
-14. Create Discovery page components under `apps/web/components/discovery/` (or reuse landing sections where applicable).
-15. Add Discovery route to `apps/web/lib/routes.ts` (`ROUTES.discovery = "/discovery"`).
-16. Add Discovery to `NAV_LINKS` in `apps/web/components/layouts/nav-links.ts` if shown in Navbar.
-17. Add Discovery to mobile menu (`MobileMenu.tsx`) if applicable.
-
-### Phase 4: Responsive and interactive details
-
-18. Apply responsive breakpoints from Figma constraints (mobile, tablet, desktop).
-19. Implement interactive states (hover, active, disabled, focus) matching Figma.
-20. Add animations (motion/framer-motion) matching Figma transitions.
-21. Ensure accessibility (aria labels, focus management, color contrast).
-
-### Phase 5: Verify
-
-21. Run `pnpm --filter web dev` and confirm both pages load at `http://localhost:3000` and `http://localhost:3000/discovery`.
-22. Run `pnpm --filter web lint` (web lint uses `--max-warnings 0`).
-23. Run `pnpm --filter web check-types` (runs `next typegen && tsc --noEmit` — `next typegen` must run first).
-24. Run `pnpm --filter web build` to verify production build succeeds.
-25. Visual validation: compare rendered pages against Figma screenshots (layout, spacing, typography, colors, interactive states, responsive behavior).
-
-## Files expected to be affected
-
-| File | Change type | Reason |
-|------|-------------|--------|
-| `apps/web/app/(landing)/page.tsx` | Modify | May need layout/props changes for redesigned Home |
-| `apps/web/components/landing/LandingPage.tsx` | Modify | Section composition may change |
-| `apps/web/components/landing/sections/*.tsx` | Modify | Restyle to match Figma Home specs |
-| `apps/web/app/globals.css` | Modify | Update/add design tokens from Figma |
-| `apps/web/components/layouts/Navbar.tsx` | Modify | If navigation changes for Home or Discovery |
-| `apps/web/components/layouts/nav-links.ts` | Modify | Add Discovery link if in design |
-| `apps/web/lib/routes.ts` | Modify | Add Discovery route |
-| `apps/web/lib/api/landing.ts` | Modify | If content data shape changes |
-| `apps/web/lib/api/types.ts` | Modify | If types change |
-| `apps/web/app/discovery/page.tsx` | Create | New Discovery route |
-| `apps/web/app/discovery/layout.tsx` | Create | If Discovery needs custom layout |
-| `apps/web/components/discovery/*.tsx` | Create | New Discovery page components |
-| `apps/web/components/layouts/MobileMenu.tsx` | Modify | If Discovery added to mobile menu |
-
-## Verification checklist
-
-- [ ] Home page loads at `/` and matches Figma Home design (layout, colors, typography, spacing)
-- [ ] Discovery page loads at `/discovery` and matches Figma Discovery design
-- [ ] Responsive breakpoints match Figma constraints on mobile/tablet/desktop
-- [ ] Interactive states (hover, active, focus) work as designed
-- [ ] `pnpm --filter web lint` passes with zero warnings
-- [ ] `pnpm --filter web check-types` passes
-- [ ] `pnpm --filter web build` succeeds
-- [ ] Assets (images, icons) render correctly, no broken references
-
-## Rollback
-
-- All changes are additive or in-place edits; no database migrations or API changes required.
-- Git is available — commit before starting, revert if needed.
-- `apps/api` is untouched by this plan.
+- Figma MCP OAuth setup (server remains `needs_auth`; no MCP tool calls in this plan).
+- Committing or persisting the PAT anywhere in git.
+- Backend/API changes (`apps/api`) — no real data fetching planned.
