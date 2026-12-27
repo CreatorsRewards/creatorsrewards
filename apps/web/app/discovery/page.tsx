@@ -14,6 +14,7 @@ const DISCOVERY_CAMPAIGNS: MatchedCampaign[] = [
     reward: "₦32,500",
     duration: "7 days",
     target: "120K views",
+    progressPct: 70,
   },
   {
     id: "techvault-app",
@@ -24,6 +25,7 @@ const DISCOVERY_CAMPAIGNS: MatchedCampaign[] = [
     reward: "₦18,000",
     duration: "5 days",
     target: "80K views",
+    progressPct: 70,
   },
   {
     id: "palmpay-nano",
@@ -34,6 +36,7 @@ const DISCOVERY_CAMPAIGNS: MatchedCampaign[] = [
     reward: "₦45,000",
     duration: "14 days",
     target: "50K views",
+    progressPct: 70,
   },
 ];
 
@@ -43,7 +46,7 @@ export default function DiscoveryPage() {
   const [activeFilter, setActiveFilter] = useState<string>("Recommended");
 
   return (
-    <div className="bg-(--figma-bg-page) min-h-screen px-4 lg:px-10">
+    <div className="bg-(--figma-bg-page) min-h-screen">
       {/* Header */}
       <header className="mb-6 flex items-start justify-between lg:mb-8">
         <div className="flex flex-col gap-2">

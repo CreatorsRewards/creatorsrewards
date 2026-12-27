@@ -1,3 +1,5 @@
-export default function ProfilePage () {
-  return <h1 className="text-3xl font-semibold">Creators</h1>;
+import { BrandCreatorsScreen } from "@/app/components/brand/BrandScreens";
+
+export default function BrandCreatorsPage() {
+  return <BrandCreatorsScreen />;
 }

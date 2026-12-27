@@ -12,6 +12,12 @@ export function campaignDetailHref(id: string): string {
   return `${ROUTES.campaigns}/${encodeURIComponent(id)}`;
 }
 
+/** A campaign's workspace screen, optionally opening a specific stage. */
+export function campaignWorkspaceHref(id: string, stage?: string): string {
+  const base = `${campaignDetailHref(id)}/workspace`;
+  return stage ? `${base}?stage=${encodeURIComponent(stage)}` : base;
+}
+
 const withQuery = (
   path: string,
   params: Record<string, string | undefined>,

@@ -7,7 +7,8 @@ import {
   TabletSmartphone,
 } from "lucide-react";
 
-import { campaignDetailHref } from "@/lib/routes";
+import { campaignDetailHref, campaignWorkspaceHref } from "@/lib/routes";
+import { EmptyState, StatusBadge } from "./CreatorPrimitives";
 
 /* -------------------------------------------------------------------------- */
 /*  Types                                                                     */
@@ -133,11 +134,7 @@ export function MyActiveCampaignCard({
             {campaign.brand}
           </p>
         </div>
-        <span
-          className={`shrink-0 rounded-full bg-(--figma-growth-pill) px-2 py-1 text-[14px] ${FONT_BODY} font-bold ${TEXT_PRIMARY}`}
-        >
-          Active
-        </span>
+        <StatusBadge status="Active" />
       </div>
 
       <p className={`mt-5 text-[14px] ${FONT_BODY} ${TEXT_PRIMARY}`}>
@@ -173,7 +170,7 @@ export function MyActiveCampaignCard({
         </span>
         <div className="flex items-center gap-4">
           <Link
-            href={campaignDetailHref(campaign.id)}
+            href={campaignWorkspaceHref(campaign.id)}
             className={`inline-flex items-center justify-center rounded-xl bg-(--figma-pink) px-4 py-3 text-[16px] ${FONT_BODY} font-bold ${TEXT_PRIMARY} no-underline transition-opacity hover:opacity-90`}
           >
             Submit →
@@ -227,11 +224,7 @@ export function MyAppliedCampaignCard({
             {campaign.brand}
           </p>
         </div>
-        <span
-          className={`shrink-0 rounded-full bg-(--figma-brand-icon-bg) px-2 py-1 text-[14px] ${FONT_BODY} font-bold ${TEXT_PRIMARY}`}
-        >
-          Applied
-        </span>
+        <StatusBadge status="Applied" />
       </div>
 
       <p className={`mt-5 text-[14px] ${FONT_BODY} ${TEXT_PRIMARY}`}>
@@ -280,11 +273,7 @@ export function MyCompletedCampaignCard({
             {campaign.brand}
           </p>
         </div>
-        <span
-          className={`shrink-0 rounded-full bg-(--figma-growth-pill) px-2 py-1 text-[14px] ${FONT_BODY} font-bold ${TEXT_PRIMARY}`}
-        >
-          Completed
-        </span>
+        <StatusBadge status="Completed" />
       </div>
 
       <div className="mt-4 border-t border-black/10" />
@@ -320,26 +309,12 @@ export function MyCampaignsEmptyState({
   onViewActive: () => void;
 }) {
   return (
-    <div className="flex flex-col items-center px-4 py-10 text-center">
-      <span
-        className={`flex h-16 w-16 items-center justify-center rounded-2xl bg-(--figma-pink) ${TEXT_PRIMARY}`}
-      >
-        <GitPullRequest className="h-8 w-8" aria-hidden="true" />
-      </span>
-      <h2 className={`mt-5 text-[18px] ${FONT_BODY} font-medium ${TEXT_PRIMARY}`}>
-        No submissions yet
-      </h2>
-      <p className={`mt-2 max-w-[294px] text-[16px] ${FONT_BODY} ${TEXT_PRIMARY}`}>
-        Once you submit content for an active campaign, it&apos;ll show up here
-        for review.
-      </p>
-      <button
-        type="button"
-        onClick={onViewActive}
-        className={`mt-5 inline-flex items-center justify-center rounded-xl ${BORDER} bg-(--figma-bg-page) px-4 py-3 text-[16px] ${FONT_BODY} font-bold ${TEXT_PRIMARY} transition-colors hover:bg-white`}
-      >
-        View Active Campaigns
-      </button>
-    </div>
+    <EmptyState
+      icon={<GitPullRequest className="h-8 w-8" aria-hidden="true" />}
+      iconClassName="bg-(--figma-pink)"
+      title="No submissions yet"
+      body="Once you submit content for an active campaign, it'll show up here for review."
+      action={{ label: "View Active Campaigns", onClick: onViewActive }}
+    />
   );
 }

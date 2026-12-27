@@ -1,15 +1,14 @@
 import Link from "next/link";
 import { Bell } from "lucide-react";
+
 import {
-  ActionRequiredCard,
+  B_FONT_BODY,
+  B_FONT_DISPLAY,
+  B_TEXT,
   BrandCampaignCard,
-  QuickActions,
-  SectionHeader,
-  StatsGrid,
-  type ActionItem,
-  type BrandCampaign,
-  type BrandStats,
+  BrandStatsGrid,
 } from "../components/brand/BrandParts";
+import { brandCampaignById } from "@/lib/brand-data";
 
 /* -------------------------------------------------------------------------- */
 /*  Dummy data. TODO: replace with real fetches (brand, stats, campaigns)     */
@@ -17,54 +16,47 @@ import {
 
 const BRAND_NAME = "Glowskin Africa";
 
-const STATS: BrandStats = {
-  totalCampaigns: 12,
-  activeCampaigns: 3,
-  totalSpend: 2800000,
-  spendThisMonth: 189000,
-  totalReach: 840000,
-  pendingReviews: 2,
-};
+const STATS = [
+  { value: "12", label: "Total Campaigns", sub: "3 active" },
+  { value: "₦2.8M", label: "Total Spend", sub: "₦180k this month" },
+  { value: "840k", label: "Total Reach", sub: "Views delivered" },
+  { value: "2", label: "Pending reviews", sub: "Content submission" },
+];
 
-const ACTION_ITEMS: ActionItem[] = [
+const ACTION_ITEMS = [
   {
     id: "review",
-    kind: "submissions",
     text: "2 submissions awaiting content review",
-    href: "/brand/campaigns/glowskin-ugc",
+    href: "/brand/campaigns?tab=reviews",
   },
   {
     id: "applications",
-    kind: "applications",
     text: "5 new applications — GlowSkin UGC",
-    href: "/brand/campaigns/glowskin-ugc",
+    href: "/brand/campaigns?tab=applications",
   },
 ];
 
-const ACTIVE_CAMPAIGNS: BrandCampaign[] = [
-  {
-    id: "glowskin-ugc",
-    title: "GlowSkin UGC Campaign",
-    status: "Active",
-    creators: 3,
-    submissions: 2,
-    spent: 180000,
-    budget: 500000,
-  },
-];
-
+const ACTIVE_CAMPAIGN_IDS = ["glowskin-ugc", "awareness-drive", "q3-beauty"];
 const UNREAD_NOTIFICATIONS = 2;
 
 /* -------------------------------------------------------------------------- */
 
 export default function BrandDashboardPage() {
+  const campaigns = ACTIVE_CAMPAIGN_IDS.map((id) => brandCampaignById(id)).filter(
+    (campaign): campaign is NonNullable<typeof campaign> => Boolean(campaign),
+  );
+
   return (
-    <div>
+    <div className="mx-auto max-w-2xl">
       {/* Header */}
-      <header className="mb-6 flex items-start justify-between lg:mb-8">
+      <header className="mb-5 flex items-start justify-between gap-3">
         <div>
-          <p className="text-sm text-stone-400">Brand Dashboard</p>
-          <h1 className="font-(family-name:--font-display) text-2xl font-bold text-white lg:text-3xl">
+          <p className={`text-[16px] leading-6 ${B_FONT_BODY} text-white/60`}>
+            Brand Dashboard
+          </p>
+          <h1
+            className={`text-[28px] font-medium leading-9 ${B_FONT_DISPLAY} ${B_TEXT}`}
+          >
             {BRAND_NAME}
           </h1>
         </div>
@@ -73,53 +65,82 @@ export default function BrandDashboardPage() {
           <Link
             href="/brand/notifications"
             aria-label={`Notifications (${UNREAD_NOTIFICATIONS} unread)`}
-            className="relative flex h-10 w-10 items-center justify-center rounded-full border border-white/5 bg-[#241c1c] text-white"
+            className="relative flex h-11 w-11 items-center justify-center rounded-full border border-white/10 bg-white/5 text-[#fafaf9] no-underline"
           >
-            <Bell size={18} />
+            <Bell size={20} aria-hidden="true" />
             {UNREAD_NOTIFICATIONS > 0 && (
-              <span className="absolute -right-1 -top-1 flex h-4 min-w-4 items-center justify-center rounded-full bg-(--cr-pink) px-1 text-[10px] font-bold text-white">
+              <span className="absolute right-1 top-1 flex h-4 min-w-4 items-center justify-center rounded-full bg-[#fb7185] px-1 text-[10px] font-bold text-white">
                 {UNREAD_NOTIFICATIONS}
               </span>
             )}
           </Link>
-          {/* Swap for the brand logo once you store one */}
           <Link
             href="/brand/profile"
             aria-label="Brand profile"
-            className="flex h-10 w-10 items-center justify-center rounded-full bg-amber-100 text-sm font-bold text-stone-900"
+            className="flex h-11 w-11 items-center justify-center rounded-full bg-[#fb7185] text-[16px] font-bold text-white no-underline"
           >
             {BRAND_NAME.charAt(0)}
           </Link>
         </div>
       </header>
 
-      {/*
-        Mobile: one column, in the order below.
-        Desktop: stats across the top; active campaigns on the left;
-        quick actions + action required stacked on the right.
-      */}
-      <div className="flex flex-col gap-6 lg:grid lg:grid-cols-3">
-        <div className="lg:col-span-3">
-          <StatsGrid stats={STATS} />
-        </div>
+      <BrandStatsGrid stats={STATS} />
 
-        <div className="lg:col-start-3 lg:row-start-2">
-          <QuickActions />
-        </div>
-
-        <div className="lg:col-start-3 lg:row-start-3">
-          <ActionRequiredCard items={ACTION_ITEMS} />
-        </div>
-
-        <section className="lg:col-span-2 lg:col-start-1 lg:row-span-2 lg:row-start-2">
-          <SectionHeader title="Active Campaigns" href="/brand/campaigns" />
-          <div className="flex flex-col gap-3">
-            {ACTIVE_CAMPAIGNS.map((c) => (
-              <BrandCampaignCard key={c.id} campaign={c} />
-            ))}
-          </div>
-        </section>
+      <div className="mt-4 grid grid-cols-2 gap-3">
+        <Link
+          href="/brand/campaigns/new"
+          className={`inline-flex h-12 items-center justify-center rounded-xl bg-[#fb7185] px-4 text-[16px] font-bold leading-5 ${B_FONT_BODY} text-white no-underline transition-opacity hover:opacity-90`}
+        >
+          + New Campaign
+        </Link>
+        <Link
+          href="/brand/creators"
+          className={`inline-flex h-12 items-center justify-center rounded-2xl border border-white/10 bg-white/[0.08] px-4 text-[14px] leading-5 ${B_FONT_BODY} text-[#fafaf9] no-underline transition-colors hover:bg-white/[0.12]`}
+        >
+          Find creators
+        </Link>
       </div>
+
+      <section className="mt-4 rounded-2xl border border-[#fb7185]/20 bg-[#fb7185]/12 p-4">
+        <div className="flex items-center justify-between gap-3">
+          <h2
+            className={`text-[18px] font-medium leading-6 ${B_FONT_BODY} ${B_TEXT}`}
+          >
+            Action required
+          </h2>
+          <span className="flex h-5 w-5 items-center justify-center rounded-full bg-[#fb7185] text-[11px] font-bold text-white">
+            2
+          </span>
+        </div>
+        <div className="mt-3 flex flex-col gap-2">
+          {ACTION_ITEMS.map((item) => (
+            <Link
+              key={item.id}
+              href={item.href}
+              className={`flex items-center gap-2 text-[12px] leading-4 ${B_FONT_BODY} text-white/85 no-underline transition-colors hover:text-white`}
+            >
+              <span
+                className="h-2 w-2 shrink-0 rounded-full bg-[#fb7185]"
+                aria-hidden="true"
+              />
+              {item.text}
+            </Link>
+          ))}
+        </div>
+      </section>
+
+      <section className="mt-6">
+        <h2
+          className={`mb-3 text-[16px] font-bold leading-6 ${B_FONT_BODY} ${B_TEXT}`}
+        >
+          Active Campaigns
+        </h2>
+        <div className="flex flex-col gap-3">
+          {campaigns.map((campaign) => (
+            <BrandCampaignCard key={campaign.id} campaign={campaign} />
+          ))}
+        </div>
+      </section>
     </div>
   );
 }

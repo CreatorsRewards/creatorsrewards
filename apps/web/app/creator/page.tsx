@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { Bell } from "lucide-react";
 
+import { INITIAL_NOTIFICATIONS } from "@/lib/notifications";
 import {
   ActiveCampaignCard,
   CampaignMatchCard,
@@ -20,6 +21,9 @@ export const dynamic = "force-dynamic";
 /* -------------------------------------------------------------------------- */
 
 const CREATOR_NAME = "Amara Okafor";
+const UNREAD_NOTIFICATIONS = INITIAL_NOTIFICATIONS.filter(
+  (notification) => notification.unread,
+).length;
 
 const EARNINGS: EarningsSummary = {
   total: 128450,
@@ -50,6 +54,7 @@ const RECOMMENDED: MatchedCampaign[] = [
     reward: "₦32,500",
     duration: "7 days",
     target: "120K views",
+    progressPct: 70,
   },
   {
     id: "techvault-app",
@@ -60,6 +65,7 @@ const RECOMMENDED: MatchedCampaign[] = [
     reward: "₦18,000",
     duration: "5 days",
     target: "80K views",
+    progressPct: 70,
   },
   {
     id: "palmpay-nano",
@@ -70,6 +76,7 @@ const RECOMMENDED: MatchedCampaign[] = [
     reward: "₦45,000",
     duration: "14 days",
     target: "50K views",
+    progressPct: 70,
   },
 ];
 
@@ -91,48 +98,49 @@ function getGreeting() {
 
 export default function CreatorDashboardPage() {
   return (
-    <div className="bg-(--figma-bg-page) min-h-screen">
-      {/* Header */}
-      <header className="mb-6 flex items-start justify-between lg:mb-8 px-4 lg:px-10">
-        <div>
-          <p className="text-[14px] font-(family-name:--font-body) text-(--figma-text-primary)">
-            {getGreeting()} 👋
-          </p>
-          <h1 className="font-(family-name:--font-display) text-[22px] font-bold text-(--figma-text-primary) lg:text-[28px]">
-            {CREATOR_NAME}
-          </h1>
-        </div>
-        <Link
-          href="/creator/notifications"
-          aria-label="Notifications"
-          className="relative flex h-10 w-10 items-center justify-center rounded-full border border-black/10 bg-white text-(--figma-text-primary) shadow-sm"
-        >
-          <Bell size={18} />
-          <span className="absolute right-1 top-1 h-3 w-3 rounded-full bg-(--figma-pink) text-[9px] font-bold text-white flex items-center justify-center border border-white">
-            3
-          </span>
-        </Link>
-      </header>
-
-      <div className="px-4 lg:px-10">
-        <EarningsCard data={EARNINGS} className="lg:col-span-2" />
-
-        <VerificationBanner />
-
-        <section className="mt-6 lg:order-2">
-          <SectionHeader title="Campaigns for you" href="/creator/campaigns" />
-          <div className="mt-4 grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-            {RECOMMENDED.map((c) => (
-              <CampaignMatchCard key={c.id} campaign={c} />
-            ))}
+    <div className="min-h-screen bg-(--figma-bg-page)">
+      <div className="mx-auto max-w-2xl">
+        {/* Header */}
+        <header className="mb-6 flex items-start justify-between gap-3">
+          <div>
+            <p className="text-[14px] leading-5 font-(family-name:--font-body) text-(--figma-text-primary)/60">
+              {getGreeting()} 👋
+            </p>
+            <h1 className="font-(family-name:--font-display) text-[22px] font-medium leading-[30px] text-(--figma-text-primary)">
+              {CREATOR_NAME}
+            </h1>
           </div>
-        </section>
+          <Link
+            href="/creator/notifications"
+            aria-label="Notifications"
+            className="relative flex h-10 w-10 shrink-0 items-center justify-center rounded-full border border-black/10 bg-(--figma-bg-page) text-(--figma-text-primary)"
+          >
+            <Bell size={20} aria-hidden="true" />
+            {UNREAD_NOTIFICATIONS > 0 && (
+              <span className="absolute right-[7px] top-[7px] flex h-3 w-3 items-center justify-center rounded-full bg-(--figma-pink) text-[9px] font-bold leading-none text-(--figma-text-primary)">
+                {UNREAD_NOTIFICATIONS}
+              </span>
+            )}
+          </Link>
+        </header>
 
-        <section className="mt-6">
-          <SectionHeader title="Active campaigns" href="/creator/campaigns" />
-          <div className="mt-4 flex flex-col gap-3">
-            {ACTIVE_CAMPAIGNS.map((c) => (
-              <ActiveCampaignCard key={c.id} campaign={c} />
+        <EarningsCard data={EARNINGS} />
+
+        <div className="mt-4">
+          <VerificationBanner />
+        </div>
+
+        <div className="mt-4">
+          {ACTIVE_CAMPAIGNS.map((campaign) => (
+            <ActiveCampaignCard key={campaign.id} campaign={campaign} />
+          ))}
+        </div>
+
+        <section className="mt-5">
+          <SectionHeader title="Campaigns for you" href="/discovery" />
+          <div className="grid gap-4 sm:grid-cols-2">
+            {RECOMMENDED.map((campaign) => (
+              <CampaignMatchCard key={campaign.id} campaign={campaign} />
             ))}
           </div>
         </section>

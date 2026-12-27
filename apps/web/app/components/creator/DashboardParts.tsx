@@ -1,5 +1,7 @@
 import Link from "next/link";
-import { Sparkles, Zap } from "lucide-react";
+import { Sparkles } from "lucide-react";
+
+import { CategoryPill, MatchScoreChip, StatusBadge } from "./CreatorPrimitives";
 
 /* -------------------------------------------------------------------------- */
 /*  Types & formatting                                                        */
@@ -31,6 +33,8 @@ export interface MatchedCampaign {
   reward: string;
   duration: string;
   target: string;
+  /** Progress toward the campaign target, 0–100. */
+  progressPct: number;
 }
 
 const naira = (n: number) => `₦${n.toLocaleString("en-NG")}`;
@@ -41,15 +45,10 @@ const compact = (n: number) =>
   }).format(n);
 
 /* Figma design tokens */
-const CARD_BG = "bg-white";
-const CARD_BORDER = "border border-black/10";
-const CARD_RADIUS = "rounded-3xl";
 const TEXT_PRIMARY = "text-(--figma-text-primary)";
-const TEXT_SECONDARY = "text-(--figma-text-primary)/70";
+const TEXT_SECONDARY = "text-(--figma-text-primary)/60";
 const PINK = "bg-(--figma-pink)";
-const GROWTH_PILL_BG = "bg-(--figma-growth-pill)";
 const VERIFICATION_BG = "bg-(--figma-verification-bg)";
-const BRAND_ICON_BG = "bg-(--figma-brand-icon-bg)";
 const FONT_BODY = "font-(family-name:--font-body)";
 const FONT_DISPLAY = "font-(family-name:--font-display)";
 
@@ -73,31 +72,41 @@ export function EarningsCard({
 
   return (
     <section
-      className={`${CARD_RADIUS} ${CARD_BG} ${CARD_BORDER} p-4 shadow-sm ${className}`}
+      className={`rounded-2xl bg-(--figma-text-primary) p-6 ${className}`}
     >
-      <p className={`text-[14px] ${FONT_BODY} ${TEXT_SECONDARY}`}>
+      <p
+        className={`text-[14px] leading-5 ${FONT_BODY} text-(--figma-bg-page)/60`}
+      >
         Total Earnings
       </p>
-      <p className={`mt-1 ${FONT_DISPLAY} text-[36px] font-bold ${TEXT_PRIMARY}`}>
+      <p
+        className={`mt-0.5 ${FONT_DISPLAY} text-[36px] font-bold leading-[44px] text-(--figma-bg-page)`}
+      >
         {naira(data.total)}
       </p>
       <span
-        className={`mt-3 inline-flex items-center gap-1 rounded-full px-3 py-1 text-[11px] font-bold ${GROWTH_PILL_BG} text-(--figma-text-primary)`}
+        className={`mt-0.5 inline-flex items-center gap-1 rounded-full bg-(--figma-growth-pill)/20 px-3 py-1 text-[11px] font-bold leading-[14px] ${FONT_BODY} text-(--figma-growth-pill)`}
       >
         {up ? "↑" : "↓"} {Math.abs(data.changePct)}%
       </span>
 
-      <div className="mt-6 grid grid-cols-3 gap-4 border-t border-black/10 pt-5">
-        {stats.map((s) => (
-          <div key={s.label}>
-            <p className={`text-[16px] ${FONT_DISPLAY} font-bold ${TEXT_PRIMARY}`}>
-              {s.value}
-            </p>
-            <p className={`text-[14px] ${FONT_BODY} ${TEXT_SECONDARY}`}>
-              {s.label}
-            </p>
-          </div>
-        ))}
+      <div className="mt-3 border-t border-(--figma-bg-page)/15 pt-1.5">
+        <div className="grid grid-cols-3 gap-2">
+          {stats.map((s) => (
+            <div key={s.label}>
+              <p
+                className={`text-[16px] font-bold leading-6 ${FONT_BODY} text-(--figma-bg-page)`}
+              >
+                {s.value}
+              </p>
+              <p
+                className={`text-[14px] leading-5 ${FONT_BODY} text-(--figma-bg-page)/60`}
+              >
+                {s.label}
+              </p>
+            </div>
+          ))}
+        </div>
       </div>
     </section>
   );
@@ -108,28 +117,25 @@ export function EarningsCard({
 /* -------------------------------------------------------------------------- */
 
 export function VerificationBanner({
-  href = "/creator/profile",
+  href = "/creator/profile/verification",
 }: {
   href?: string;
 }) {
   return (
     <section
-      className={`flex items-center justify-between gap-4 rounded-2xl ${VERIFICATION_BG} px-4 py-3.5`}
+      className={`flex items-center justify-between gap-4 rounded-xl ${VERIFICATION_BG} px-4 py-3.5`}
     >
-      <div className="flex items-start gap-2.5">
-        <Zap className="mt-0.5 h-4 w-4 shrink-0 text-amber-500" />
-        <div>
-          <p className={`text-[14px] ${FONT_BODY} font-bold ${TEXT_PRIMARY}`}>
-            Complete verification
-          </p>
-          <p className={`text-[14px] ${FONT_BODY} ${TEXT_SECONDARY}`}>
-            Unlock premium brand campaigns
-          </p>
-        </div>
+      <div>
+        <p className={`text-[14px] font-bold leading-5 ${FONT_BODY} ${TEXT_PRIMARY}`}>
+          ⚡ Complete verification
+        </p>
+        <p className={`text-[14px] leading-5 ${FONT_BODY} ${TEXT_SECONDARY}`}>
+          Unlock premium brand campaigns
+        </p>
       </div>
       <Link
         href={href}
-        className={`shrink-0 text-[14px] ${FONT_BODY} font-bold ${TEXT_PRIMARY} no-underline hover:opacity-80`}
+        className={`shrink-0 text-[14px] leading-5 ${FONT_BODY} font-bold ${TEXT_PRIMARY} no-underline hover:opacity-80`}
       >
         Fix →
       </Link>
@@ -143,8 +149,8 @@ export function VerificationBanner({
 
 function CampaignIcon() {
   return (
-    <span className={`flex h-11 w-11 shrink-0 items-center justify-center rounded-xl ${BRAND_ICON_BG} text-white`}>
-      <Sparkles className="h-5 w-5" />
+    <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-(--figma-growth-pill) text-(--figma-pink)">
+      <Sparkles className="h-5 w-5" aria-hidden="true" />
     </span>
   );
 }
@@ -161,14 +167,14 @@ export function SectionHeader({
   href?: string;
 }) {
   return (
-    <div className="mb-3 flex items-center justify-between">
-      <h2 className={`text-[16px] ${FONT_BODY} font-bold ${TEXT_PRIMARY}`}>
+    <div className="mb-3 flex items-center justify-between gap-3">
+      <h2 className={`text-[16px] font-bold leading-6 ${FONT_BODY} ${TEXT_PRIMARY}`}>
         {title}
       </h2>
       {href && (
         <Link
           href={href}
-          className="text-[14px] font-medium no-underline hover:opacity-80"
+          className={`text-[14px] leading-5 ${FONT_BODY} text-(--figma-pink) no-underline transition-opacity hover:opacity-80`}
         >
           See all →
         </Link>
@@ -190,29 +196,35 @@ export function ActiveCampaignCard({ campaign }: { campaign: ActiveCampaign }) {
   return (
     <Link
       href={`/creator/campaigns/${campaign.id}`}
-      className={`${CARD_RADIUS} ${CARD_BG} ${CARD_BORDER} block no-underline transition-shadow hover:shadow-md p-4`}
+      className="block rounded-2xl border border-black/10 bg-(--figma-bg-page) p-4 pb-6 no-underline transition-shadow hover:shadow-md"
     >
       <div className="flex items-start gap-3">
-        <CampaignIcon />
+        <span
+          className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-full ${PINK} ${TEXT_PRIMARY}`}
+        >
+          <Sparkles className="h-4 w-4" aria-hidden="true" />
+        </span>
         <div className="min-w-0 flex-1">
-          <p className={`truncate text-[16px] ${FONT_BODY} font-bold ${TEXT_PRIMARY}`}>
+          <p
+            className={`truncate text-[16px] font-bold leading-6 ${FONT_BODY} ${TEXT_PRIMARY}`}
+          >
             {campaign.title}
           </p>
-          <p className={`text-[14px] ${FONT_BODY} ${TEXT_SECONDARY}`}>
+          <p className={`text-[14px] leading-5 ${FONT_BODY} ${TEXT_SECONDARY}`}>
             {campaign.brand}
           </p>
         </div>
-        <span className={`shrink-0 rounded-full border border-black/10 px-2.5 py-1 text-[14px] font-bold ${TEXT_PRIMARY}`}>
-          {campaign.status}
-        </span>
+        <StatusBadge status={campaign.status} />
       </div>
 
-      <div className="mt-4 flex items-center justify-between text-[14px]">
-        <span className={`${TEXT_SECONDARY} ${FONT_BODY}`}>
+      <div
+        className={`mt-3 flex items-center justify-between text-[14px] leading-5 ${FONT_BODY}`}
+      >
+        <span className={TEXT_SECONDARY}>
           {campaign.views.toLocaleString("en-NG")} /{" "}
           {campaign.targetViews.toLocaleString("en-NG")} views
         </span>
-        <span className="font-bold {TEXT_PRIMARY}">{pct}%</span>
+        <span className="font-bold text-(--figma-pink)">{pct}%</span>
       </div>
       <div
         role="progressbar"
@@ -220,7 +232,7 @@ export function ActiveCampaignCard({ campaign }: { campaign: ActiveCampaign }) {
         aria-valuemin={0}
         aria-valuemax={100}
         aria-label={`${campaign.title} progress`}
-        className="mt-2 h-[6px] overflow-hidden rounded-full bg-black/10"
+        className="mt-2 h-1.5 overflow-hidden rounded-full bg-black/10"
       >
         <div
           className="h-full rounded-full bg-(--figma-pink)"
@@ -245,57 +257,71 @@ export function CampaignMatchCard({
     { label: "Duration", value: campaign.duration },
     { label: "Target", value: campaign.target },
   ];
+  const pct = Math.min(100, Math.max(0, campaign.progressPct));
 
   return (
     <Link
       href={`/creator/campaigns/${campaign.id}`}
-      className={`${CARD_RADIUS} ${CARD_BG} ${CARD_BORDER} relative block p-4 no-underline transition-shadow hover:shadow-md`}
+      className="relative block rounded-2xl border border-black/10 bg-(--figma-bg-page) p-4 pt-10 no-underline transition-shadow hover:shadow-md"
     >
-      <span className="absolute -top-3 right-4 rounded-full ${PINK} px-3 py-1 text-[11px] font-bold uppercase tracking-wide text-white">
-        {campaign.matchPct}% match
+      <span className="absolute right-3 top-2">
+        <MatchScoreChip pct={campaign.matchPct} />
       </span>
 
       <div className="flex items-center gap-3">
         <CampaignIcon />
         <div className="min-w-0">
-          <p className={`truncate text-[16px] ${FONT_BODY} font-bold ${TEXT_PRIMARY}`}>
+          <p
+            className={`truncate text-[16px] font-bold leading-6 ${FONT_BODY} ${TEXT_PRIMARY}`}
+          >
             {campaign.title}
           </p>
-          <p className={`text-[14px] ${FONT_BODY} ${TEXT_SECONDARY}`}>
+          <p className={`text-[14px] leading-5 ${FONT_BODY} ${TEXT_SECONDARY}`}>
             {campaign.brand}
           </p>
         </div>
       </div>
 
-      <div className="mt-4 flex flex-wrap gap-2">
+      <div className="mt-5 flex flex-wrap gap-2">
         {campaign.tags.map((tag) => (
-          <span
-            key={tag}
-            className="rounded-full border border-black/10 bg-white px-3 py-1 text-[14px] font-medium text-(--figma-text-primary)"
-          >
-            {tag}
-          </span>
+          <CategoryPill key={tag} label={tag} />
         ))}
       </div>
 
-      <div className="mt-4 grid grid-cols-3 gap-3 border-t border-black/10 pt-4">
+      <div className="mt-4 grid grid-cols-3 gap-3">
         {details.map((d) => (
           <div key={d.label}>
-            <p className={`text-[14px] ${FONT_BODY} ${TEXT_SECONDARY}`}>
+            <p className={`text-[14px] leading-5 ${FONT_BODY} ${TEXT_SECONDARY}`}>
               {d.label}
             </p>
-            <p className={`mt-0.5 text-[16px] ${FONT_DISPLAY} font-bold ${TEXT_PRIMARY}`}>
+            <p
+              className={`mt-0.5 text-[16px] font-bold leading-6 ${FONT_BODY} ${TEXT_PRIMARY}`}
+            >
               {d.value}
             </p>
           </div>
         ))}
       </div>
 
-      <button
-        className={`mt-4 w-full inline-flex items-center justify-center gap-2 rounded-full ${PINK} px-4 py-2 text-[16px] ${FONT_BODY} font-bold text-white transition-colors hover:opacity-90`}
+      <div
+        role="progressbar"
+        aria-valuenow={pct}
+        aria-valuemin={0}
+        aria-valuemax={100}
+        aria-label={`${campaign.title} progress`}
+        className="mt-3 h-1.5 overflow-hidden rounded-full bg-black/10"
+      >
+        <div
+          className="h-full rounded-full bg-(--figma-pink)"
+          style={{ width: `${pct}%` }}
+        />
+      </div>
+
+      <span
+        className={`mt-4 inline-flex h-11 w-full items-center justify-center gap-2 rounded-xl ${PINK} px-4 text-[16px] font-bold leading-5 ${FONT_BODY} ${TEXT_PRIMARY}`}
       >
         View Campaign →
-      </button>
+      </span>
     </Link>
   );
 }
