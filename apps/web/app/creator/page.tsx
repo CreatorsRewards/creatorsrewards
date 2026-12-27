@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { Bell } from "lucide-react";
+
 import {
   ActiveCampaignCard,
   CampaignMatchCard,
@@ -11,7 +12,7 @@ import {
   type MatchedCampaign,
 } from "../components/creator/DashboardParts";
 
-// The greeting depends on the time of day, so don't cache this page at build time
+/* The greeting depends on the time of day, so don't cache this page at build time */
 export const dynamic = "force-dynamic";
 
 /* -------------------------------------------------------------------------- */
@@ -46,16 +47,35 @@ const RECOMMENDED: MatchedCampaign[] = [
     brand: "GlowSkin Africa",
     matchPct: 94,
     tags: ["Beauty", "UGC"],
+    reward: "₦32,500",
+    duration: "7 days",
+    target: "120K views",
+  },
+  {
+    id: "techvault-app",
+    title: "TechVault App Launch",
+    brand: "TechVault NG",
+    matchPct: 78,
+    tags: ["Tech", "Clipper"],
+    reward: "₦18,000",
+    duration: "5 days",
+    target: "80K views",
+  },
+  {
+    id: "palmpay-nano",
+    title: "PalmPay Nano Push, Round 2",
+    brand: "PalmPay Africa",
+    matchPct: 88,
+    tags: ["Finance", "Nano Influencer"],
     reward: "₦45,000",
     duration: "14 days",
-    target: "120K views",
+    target: "50K views",
   },
 ];
 
 /* -------------------------------------------------------------------------- */
 
 function getGreeting() {
-  // Nigeria time, so the greeting is right wherever the server runs
   const hour =
     Number(
       new Intl.DateTimeFormat("en-GB", {
@@ -71,49 +91,48 @@ function getGreeting() {
 
 export default function CreatorDashboardPage() {
   return (
-    <div>
+    <div className="bg-(--figma-bg-page) min-h-screen">
       {/* Header */}
-      <header className="mb-6 flex items-start justify-between lg:mb-8">
+      <header className="mb-6 flex items-start justify-between lg:mb-8 px-4 lg:px-10">
         <div>
-          <p className="text-sm text-(--text-muted)">{getGreeting()} 👋</p>
-          <h1 className="font-(family-name:--font-display) text-2xl font-bold text-(--text-primary) lg:text-3xl">
+          <p className="text-[14px] font-(family-name:--font-body) text-(--figma-text-primary)">
+            {getGreeting()} 👋
+          </p>
+          <h1 className="font-(family-name:--font-display) text-[22px] font-bold text-(--figma-text-primary) lg:text-[28px]">
             {CREATOR_NAME}
           </h1>
         </div>
         <Link
           href="/creator/notifications"
           aria-label="Notifications"
-          className="relative flex h-10 w-10 items-center justify-center rounded-full border border-black/5 bg-white text-stone-900 shadow-sm"
+          className="relative flex h-10 w-10 items-center justify-center rounded-full border border-black/10 bg-white text-(--figma-text-primary) shadow-sm"
         >
           <Bell size={18} />
-          <span className="absolute right-2.5 top-2.5 h-2 w-2 rounded-full bg-red-500" />
+          <span className="absolute right-1 top-1 h-3 w-3 rounded-full bg-(--figma-pink) text-[9px] font-bold text-white flex items-center justify-center border border-white">
+            3
+          </span>
         </Link>
       </header>
 
-      {/*
-        Mobile: one column, in the order below.
-        Desktop: earnings + verification on top, recommended + active below.
-      */}
-      <div className="flex flex-col gap-6 lg:grid lg:grid-cols-3">
+      <div className="px-4 lg:px-10">
         <EarningsCard data={EARNINGS} className="lg:col-span-2" />
 
         <VerificationBanner />
 
-        {/* lg:order-2 moves this after "Campaigns for you" on desktop only */}
-        <section className="lg:order-2">
-          <SectionHeader title="Active campaigns" href="/creator/campaigns" />
-          <div className="flex flex-col gap-3">
-            {ACTIVE_CAMPAIGNS.map((c) => (
-              <ActiveCampaignCard key={c.id} campaign={c} />
+        <section className="mt-6 lg:order-2">
+          <SectionHeader title="Campaigns for you" href="/creator/campaigns" />
+          <div className="mt-4 grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+            {RECOMMENDED.map((c) => (
+              <CampaignMatchCard key={c.id} campaign={c} />
             ))}
           </div>
         </section>
 
-        <section className="lg:col-span-2">
-          <SectionHeader title="Campaigns for you" href="/creator/campaigns" />
-          <div className="mt-4 grid gap-4 sm:grid-cols-2">
-            {RECOMMENDED.map((c) => (
-              <CampaignMatchCard key={c.id} campaign={c} />
+        <section className="mt-6">
+          <SectionHeader title="Active campaigns" href="/creator/campaigns" />
+          <div className="mt-4 flex flex-col gap-3">
+            {ACTIVE_CAMPAIGNS.map((c) => (
+              <ActiveCampaignCard key={c.id} campaign={c} />
             ))}
           </div>
         </section>
