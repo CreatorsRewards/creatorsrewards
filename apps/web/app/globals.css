@@ -60,10 +60,14 @@
     --cyan: #0ea5e9;
     --orange: #f97316;
 
-    /* Legacy aliases */
-    --accent-gold: #84cc16;
-    --accent-coral: #e11d48;
-    --accent-green: #22c55e;
+    /* Figma design tokens (03 – Home & Discovery) */
+    --figma-bg-page: #fafafa;      /* VariableID:2004:10 — page background */
+    --figma-text-primary: #1c1917; /* VariableID:2004:11 — near-black body text */
+    --figma-pink: #fa7085;         /* VariableID:2004:9 — notification/coral accent */
+    --figma-pink-10: rgba(28, 25, 23, 0.10); /* subtle border */
+    --figma-growth-pill: #d1fae5;  /* mint green growth pill */
+    --figma-verification-bg: #ffdebf; /* VariableID:2004:13 — peach banner */
+    --figma-brand-icon-bg: #bae6fd; /* VariableID:2004:12 — light blue icon bg */
 
     /* Text */
     --text-primary: #1a0f2e;
