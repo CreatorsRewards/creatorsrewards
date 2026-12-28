@@ -72,7 +72,7 @@ export default function MyCampaignsPage() {
 
   return (
     <div className="min-h-screen bg-(--figma-bg-page)">
-      <div className="px-4 lg:px-10">
+      <div>
         <header className="mb-4">
           <h1 className="font-(family-name:--font-display) text-[28px] font-medium text-(--figma-text-primary)">
             My Campaigns

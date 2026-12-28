@@ -1,8 +1,13 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
-import { ArrowLeft, Clapperboard } from "lucide-react";
+import { Clapperboard } from "lucide-react";
 
-import { ROUTES } from "@/lib/routes";
+import {
+  CategoryPill,
+  MatchScoreChip,
+  ProgressBackButton,
+} from "@/app/components/creator/CreatorPrimitives";
+import { ROUTES, campaignWorkspaceHref } from "@/lib/routes";
 
 /* -------------------------------------------------------------------------- */
 /*  Dummy data. TODO: replace with real fetches (campaign detail by id)       */
@@ -123,16 +128,10 @@ export default async function CampaignDetailPage({
 
   return (
     <div className="min-h-screen bg-(--figma-bg-page)">
-      <div className="mx-auto max-w-2xl">
-        {/* Header band */}
-        <header className="rounded-3xl bg-(--figma-pink) p-6">
-          <Link
-            href={ROUTES.campaigns}
-            aria-label="Back to campaigns"
-            className="flex h-10 w-10 items-center justify-center rounded-full bg-(--figma-bg-page) text-(--figma-text-primary) no-underline transition-opacity hover:opacity-80"
-          >
-            <ArrowLeft className="h-4 w-4" aria-hidden="true" />
-          </Link>
+      {/* Header band */}
+      <header className="-mx-6 -mt-6 rounded-none bg-(--figma-pink) px-6 pb-7 pt-8 lg:mx-auto lg:mt-0 lg:max-w-2xl lg:rounded-3xl lg:p-6">
+        <div className="mx-auto max-w-2xl">
+          <ProgressBackButton href={ROUTES.campaigns} label="Back to campaigns" />
 
           <div className="mt-4 flex items-start gap-3">
             <span className="flex h-14 w-14 shrink-0 items-center justify-center rounded-full bg-(--figma-bg-page) text-(--figma-text-primary)">
@@ -146,15 +145,14 @@ export default async function CampaignDetailPage({
                 <p className="text-[14px] font-(family-name:--font-body) text-(--figma-text-primary)">
                   {campaign.brand}
                 </p>
-                <span className="shrink-0 rounded-full bg-(--figma-bg-page) px-2.5 py-1 text-[14px] font-(family-name:--font-body) font-bold text-(--figma-text-primary)">
-                  {campaign.matchPct}% MATCH
-                </span>
+                <MatchScoreChip pct={campaign.matchPct} variant="surface" />
               </div>
             </div>
           </div>
-        </header>
+        </div>
+      </header>
 
-        <div className="mt-6 space-y-6">
+      <div className="mx-auto mt-6 max-w-2xl space-y-6">
           <section>
             <h2 className="text-[16px] font-(family-name:--font-body) font-bold text-(--figma-text-primary)">
               About this campaign
@@ -188,12 +186,7 @@ export default async function CampaignDetailPage({
 
           <div className="flex flex-wrap gap-3">
             {campaign.tags.map((tag) => (
-              <span
-                key={tag}
-                className="rounded-full border border-black/10 bg-(--figma-bg-page) px-2 py-1 text-[14px] font-(family-name:--font-body) text-(--figma-text-primary)"
-              >
-                {tag}
-              </span>
+              <CategoryPill key={tag} label={tag} />
             ))}
           </div>
 
@@ -202,13 +195,12 @@ export default async function CampaignDetailPage({
             <p>{campaign.liveViewsText}</p>
           </div>
 
-          <button
-            type="button"
-            className="inline-flex h-11 w-full items-center justify-center rounded-xl bg-(--figma-pink) px-4 text-[16px] font-(family-name:--font-body) font-bold text-(--figma-text-primary) transition-opacity hover:opacity-90"
+          <Link
+            href={campaignWorkspaceHref(id, "application")}
+            className="inline-flex h-11 w-full items-center justify-center rounded-xl bg-(--figma-pink) px-4 text-[16px] font-(family-name:--font-body) font-bold text-(--figma-text-primary) no-underline transition-opacity hover:opacity-90"
           >
             Apply to Campaign
-          </button>
-        </div>
+          </Link>
       </div>
     </div>
   );

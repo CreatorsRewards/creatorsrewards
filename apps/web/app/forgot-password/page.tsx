@@ -1,14 +1,17 @@
 "use client";
 
 import { useState } from "react";
-import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { ArrowLeft, Loader2 } from "lucide-react";
 
-const INPUT =
-  "w-full rounded-xl border border-black/10 bg-white/70 px-4 py-3 text-sm text-(--text-primary) outline-none transition-colors placeholder:text-black/40 focus:border-(--cr-pink)";
-const LABEL =
-  "text-xs font-medium uppercase tracking-wide text-(--text-primary)";
+import {
+  AuthShell,
+  FONT_BODY,
+  FONT_DISPLAY,
+  FormField,
+  OnboardingBack,
+  PrimaryButton,
+  TEXT_PRIMARY,
+} from "@/app/components/onboarding/OnboardingParts";
 
 export default function ForgotPasswordPage() {
   const router = useRouter();
@@ -25,6 +28,7 @@ export default function ForgotPasswordPage() {
     setSubmitting(true);
 
     const trimmed = email.trim();
+    const resetHref = `/reset-password?email=${encodeURIComponent(trimmed)}`;
 
     try {
       // The proxy route forwards to NestJS POST /auth/forgot-password
@@ -33,6 +37,13 @@ export default function ForgotPasswordPage() {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ email: trimmed }),
       });
+
+      // The Nest API doesn't implement /auth/forgot-password yet — continue in
+      // client-side mock mode so the reset-code flow can still be exercised.
+      if (res.status === 404) {
+        router.push(resetHref);
+        return;
+      }
 
       if (!res.ok) {
         const data = await res.json().catch(() => null);
@@ -43,8 +54,7 @@ export default function ForgotPasswordPage() {
         return;
       }
 
-      // Go to the "enter your code" screen. Adjust the route to match yours.
-      router.push(`/reset-password?email=${encodeURIComponent(trimmed)}`);
+      router.push(resetHref);
     } catch {
       setError("Something went wrong. Check your connection and try again.");
     } finally {
@@ -53,64 +63,49 @@ export default function ForgotPasswordPage() {
   };
 
   return (
-    // Swap bg-[#c8fce4] for your mint token if you have one
-    <div className="min-h-screen bg-[#c8fce4]">
-      <div className="mx-auto flex min-h-screen w-full max-w-sm flex-col px-6 py-6">
-        {/* Back */}
-        <Link
-          href="/sign-in"
-          aria-label="Back to sign in"
-          className="flex h-10 w-10 items-center justify-center rounded-full bg-white text-(--text-primary) shadow-sm transition-opacity hover:opacity-80"
-        >
-          <ArrowLeft size={18} strokeWidth={2} />
-        </Link>
+    <AuthShell>
+      <OnboardingBack href="/sign-in" label="Back to sign in" />
 
-        {/* Header */}
-        <h1 className="mb-2 mt-6 font-(family-name:--font-display) text-2xl font-bold text-(--text-primary)">
-          Reset your password
-        </h1>
-        <p className="mb-8 text-sm text-(--text-muted)">
-          Enter the email tied to your account and we&apos;ll send a code.
-        </p>
+      <h1
+        className={`mt-6 text-[22px] font-medium leading-[30px] ${FONT_DISPLAY} ${TEXT_PRIMARY}`}
+      >
+        Reset your password
+      </h1>
+      <p className={`mt-2 text-[16px] leading-6 ${FONT_BODY} ${TEXT_PRIMARY}/70`}>
+        Enter the email tied to your account and we&apos;ll send a code.
+      </p>
 
-        {/* Form: the button is pushed to the bottom, as in the design */}
-        <form onSubmit={handleSubmit} className="flex flex-1 flex-col gap-5">
-          {error && (
-            <p
-              role="alert"
-              className="rounded-lg bg-red-50 px-3 py-2 text-sm text-red-700"
-            >
-              {error}
-            </p>
-          )}
+      <form onSubmit={handleSubmit} className="mt-8 flex flex-1 flex-col gap-5">
+        {error && (
+          <p
+            role="alert"
+            className="rounded-lg bg-red-50 px-3 py-2 text-[14px] leading-5 text-red-700"
+          >
+            {error}
+          </p>
+        )}
 
-          <div className="flex flex-col gap-2">
-            <label htmlFor="email" className={LABEL}>
-              Email
-            </label>
-            <input
-              id="email"
-              name="email"
-              type="email"
-              autoComplete="email"
-              placeholder="amara@email.com"
-              required
-              value={email}
-              onChange={(e) => setEmail(e.target.value)}
-              className={INPUT}
-            />
-          </div>
+        <FormField
+          id="email"
+          label="EMAIL"
+          type="email"
+          inputMode="email"
+          autoComplete="email"
+          placeholder="amara@email.com"
+          value={email}
+          onChange={setEmail}
+        />
 
-          <button
+        <div className="mt-auto pt-4">
+          <PrimaryButton
             type="submit"
             disabled={!canSubmit}
-            className="mt-auto flex w-full items-center justify-center gap-2 rounded-xl bg-(--cr-pink) p-3.5 font-semibold text-stone-900 transition-opacity hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-50"
+            loading={submitting}
           >
-            {submitting && <Loader2 className="h-4 w-4 animate-spin" />}
             Send Reset Code
-          </button>
-        </form>
-      </div>
-    </div>
+          </PrimaryButton>
+        </div>
+      </form>
+    </AuthShell>
   );
 }

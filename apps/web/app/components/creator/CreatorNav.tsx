@@ -11,6 +11,7 @@ import {
   Wallet,
   type LucideIcon,
 } from "lucide-react";
+import { AccountDropdown } from "./AccountDropdown";
 
 interface NavItem {
   label: string;
@@ -72,6 +73,8 @@ export function CreatorSidebar() {
           );
         })}
       </nav>
+
+      <AccountDropdown />
     </aside>
   );
 }
