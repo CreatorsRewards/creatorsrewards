@@ -29,7 +29,7 @@ Packages: `packages/ui`, `packages/types`, `packages/eslint-config`, `packages/t
 Never cut input validation, error handling, security or accessibility.
 
 ## Before finishing
-1. Run tests, typecheck and lint.
+1. Run `./scripts/e2e-check.sh` (typecheck → lint → unit tests → e2e integration tests → build). It prints PASS/FAIL and exits non-zero on the first failure.
 2. Run `git add -A -n` to review changes, stage them, then `python3 scripts/repomap.py check`.
 3. Update a map file only if a fact in it changed or a new trap, gap or bug appeared. Delete fixed bugs.
 4. Say what you reused, or why nothing fitted.

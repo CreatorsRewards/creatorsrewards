@@ -67,7 +67,7 @@ export class TiktokStrategy extends PassportStrategy(Strategy, 'tiktok') {
       });
   }
 
-  validate(accessToken: string, refreshToken: string, profile: any) {
+  validate(accessToken: string, refreshToken: string, profile: TikTokUser) {
     return {
       provider: 'tiktok',
       providerId: profile.open_id,

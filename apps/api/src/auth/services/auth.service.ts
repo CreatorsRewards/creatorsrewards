@@ -136,7 +136,9 @@ export class AuthService {
     };
   }
 
-  private generateToken(user: any): JwtAuthResponse {
+  private generateToken(
+    user: Pick<User, 'id' | 'email' | 'role'>,
+  ): JwtAuthResponse {
     // Ensure this payload matches what your OAuthService generates!
     const payload = { sub: user.id, email: user.email, role: user.role };
     return {
