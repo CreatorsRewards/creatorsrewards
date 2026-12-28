@@ -16,6 +16,7 @@
     "baseUrl": "./",
     "incremental": true,
     "skipLibCheck": true,
+    "types": ["jest", "node", "express", "bcrypt", "cookie-parser", "nodemailer", "passport-google-oauth20", "passport-oauth2", "pg", "supertest"],
     "strictNullChecks": true,
     "forceConsistentCasingInFileNames": true,
     "noImplicitAny": false,
