@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { Suspense, useState } from "react";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { ArrowLeft, Mail } from "lucide-react";
@@ -13,7 +13,10 @@ import {
   TEXT_PRIMARY,
 } from "@/app/components/onboarding/OnboardingParts";
 
-export default function VerifyEmailPage() {
+// useSearchParams() requires a Suspense boundary during static prerendering
+// in Next.js 16. Extract the email-dependent resend form into a child
+// component wrapped in Suspense.
+function EmailResendForm() {
   const searchParams = useSearchParams();
   const email = searchParams.get("email") ?? "";
   const [resending, setResending] = useState(false);
@@ -41,6 +44,53 @@ export default function VerifyEmailPage() {
     }
   };
 
+  if (resent) {
+    return (
+      <>
+        <p
+          className={`mt-4 rounded-lg bg-blue-50 px-3 py-2 text-[14px] leading-5 text-blue-700 ${FONT_BODY}`}
+        >
+          A new verification link was sent (if an account exists for that
+          email). Check your inbox, then sign in.
+        </p>
+        <Link
+          href="/sign-in"
+          className={`mt-4 inline-block text-[14px] font-bold leading-5 ${FONT_BODY} text-(--figma-pink) no-underline hover:underline`}
+        >
+          Go to Sign In
+        </Link>
+      </>
+    );
+  }
+
+  return (
+    <>
+      {email && (
+        <p className={`mt-4 text-[14px] leading-5 ${FONT_BODY} ${TEXT_PRIMARY}/60`}>
+          Resend the verification link to <strong>{email}</strong>?
+        </p>
+      )}
+      {error && (
+        <p
+          role="alert"
+          className={`mt-2 rounded-lg bg-red-50 px-3 py-2 text-[14px] leading-5 text-red-700 ${FONT_BODY}`}
+        >
+          {error}
+        </p>
+      )}
+      <PrimaryButton
+        type="button"
+        onClick={handleResend}
+        loading={resending}
+        disabled={resending || !email.trim()}
+      >
+        {resending ? "Sending…" : "Resend verification email"}
+      </PrimaryButton>
+    </>
+  );
+}
+
+export default function VerifyEmailPage() {
   return (
     <AuthShell>
       <Link
@@ -67,47 +117,9 @@ export default function VerifyEmailPage() {
         </p>
       </div>
 
-      {error && (
-        <p
-          role="alert"
-          className={`mt-4 rounded-lg bg-red-50 px-3 py-2 text-[14px] leading-5 text-red-700 ${FONT_BODY}`}
-        >
-          {error}
-        </p>
-      )}
-
-      {!resent ? (
-        <>
-          {email && (
-            <p className={`mt-4 text-[14px] leading-5 ${FONT_BODY} ${TEXT_PRIMARY}/60`}>
-              Resend the verification link to <strong>{email}</strong>?
-            </p>
-          )}
-          <PrimaryButton
-            type="button"
-            onClick={handleResend}
-            loading={resending}
-            disabled={resending || !email.trim()}
-          >
-            {resending ? "Sending…" : "Resend verification email"}
-          </PrimaryButton>
-        </>
-      ) : (
-        <>
-          <p
-            className={`mt-4 rounded-lg bg-blue-50 px-3 py-2 text-[14px] leading-5 text-blue-700 ${FONT_BODY}`}
-          >
-            A new verification link was sent (if an account exists for that
-            email). Check your inbox, then sign in.
-          </p>
-          <Link
-            href="/sign-in"
-            className={`mt-4 inline-block text-[14px] font-bold leading-5 ${FONT_BODY} text-(--figma-pink) no-underline hover:underline`}
-          >
-            Go to Sign In
-          </Link>
-        </>
-      )}
+      <Suspense fallback={null}>
+        <EmailResendForm />
+      </Suspense>
     </AuthShell>
   );
 }

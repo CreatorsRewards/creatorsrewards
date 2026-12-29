@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { Suspense, useState } from "react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { ArrowLeft, Mail } from "lucide-react";
@@ -27,6 +27,23 @@ import {
   PrimaryButton,
   TEXT_PRIMARY,
 } from "@/app/components/onboarding/OnboardingParts";
+
+// useSearchParams() requires a Suspense boundary during static prerendering
+// in Next.js 16. Extract it into a child component so the rest of the page
+// can prerender without blocking.
+function RegisteredNotice() {
+  const searchParams = useSearchParams();
+  const registered = searchParams.get("registered") === "1";
+  if (!registered) return null;
+  return (
+    <p
+      className={`mt-4 rounded-lg bg-blue-50 px-3 py-2 text-[14px] leading-5 text-blue-700 ${FONT_BODY}`}
+    >
+      Account created. Check your inbox to verify your email, then sign in
+      here.
+    </p>
+  );
+}
 
 // Add, remove or reorder providers here
 const OAUTH_PROVIDERS: {
@@ -55,8 +72,6 @@ const OAUTH_PROVIDERS: {
 
 export default function SignInPage() {
   const router = useRouter();
-  const searchParams = useSearchParams();
-  const registered = searchParams.get("registered") === "1";
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [submitting, setSubmitting] = useState(false);
@@ -142,14 +157,9 @@ export default function SignInPage() {
         </p>
       </div>
 
-      {registered && (
-        <p
-          className={`mt-4 rounded-lg bg-blue-50 px-3 py-2 text-[14px] leading-5 text-blue-700`}
-        >
-          Account created. Check your inbox to verify your email, then sign in
-          here.
-        </p>
-      )}
+      <Suspense fallback={null}>
+        <RegisteredNotice />
+      </Suspense>
 
       <form
         onSubmit={handleCredentialsSignIn}
