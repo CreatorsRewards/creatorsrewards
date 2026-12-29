@@ -6,6 +6,11 @@
 
 ---
 
+## Constraint: Render blocks outbound SMTP
+
+Render free web services block outbound SMTP ports 25, 465, and 587 (paid allows 465/587, port 25 always blocked). HTTPS port 443 is not blocked. SMTP-based email delivery will fail with silent connection timeouts on Render. The mail service must use an HTTPS transactional email API instead of (or in addition to) nodemailer SMTP.
+
+
 ## Decisions (resolved with user)
 
 | # | Decision | Value |
@@ -90,8 +95,13 @@ model EmailVerificationToken {
 - `POST /auth/verify-email/resend`: rate-limited resend; generic success message.
 
 ### 3. Mail service
-- `sendVerificationEmail({to, name, token, appUrl})` → link `${appUrl}/verify-email?token=${token}` (or API base), HTML + text, subject "Verify your email", never log token/body (log recipient+subject only, existing pattern).
-- Existing `sendWelcomeCredentials` left unchanged (waitlist flow).
+
+- `sendVerificationEmail({to, name, token, appUrl})` → link `${appUrl}/api/auth/verify-email?token=${token}`, HTML + text, subject "Verify your email", never log token/body (log recipient+subject only, existing pattern).
+- `send()` transport: try ZeptoMail HTTPS API first (port 443); on failure, fall back to nodemailer SMTP if SMTP env vars are configured. This guarantees email works on Render's free tier where SMTP ports are blocked.
+- ZeptoMail env vars: `ZEPTOMAIL_API_KEY` (required), `ZEPTOMAIL_FROM_EMAIL` (required), `ZEPTOMAIL_API_URL` (optional, default `https://api.zeptomail.com/v1.1/email`).
+- Existing SMTP env vars (`SMTP_HOST/PORT/USER/PASS`, `MAIL_FROM`) and nodemailer dependency are kept for the SMTP fallback path.
+- Existing `sendWelcomeCredentials` left unchanged (waitlist flow) — uses the same `send()` transport (ZeptoMail primary, SMTP fallback).
+
 
 ### 4. Guards / protected routes
 - Add Nest `VerifiedEmailGuard` (checks `request.user.accountStatus === ACTIVE`) applied to protected API controllers/routes (or global with auth routes exempt). Prevents stale JWTs from unverified users accessing API data.
@@ -142,14 +152,14 @@ model EmailVerificationToken {
 | Token for deleted/inactive user | lookup fails → 400 |
 | Concurrent verify + resend | token single-use + revoke-on-resend prevents double verification |
 | Stale JWT from pre-verification users | API `VerifiedEmailGuard` 403s; frontend routes to sign-in |
-| SMTP not configured | `MailService.getTransporter` throws → register returns 500 (dev: document must set SMTP); app still boots |
+| SMTP/ZeptoMail not configured | `send()` throws → register returns 500 but user remains pending; user can request resend. At least one of ZeptoMail API key or SMTP creds must be set. |
 | User already verified signs up again | duplicate email 400 |
 
 ---
 
 ## Failure & retry
 
-- SMTP failure during register: do not create user atomically with email send? **Design:** create user (PENDING_VERIFICATION), then attempt email; if email fails, return 500 but user remains pending — user can request resend. (Avoids losing the account; resend is the retry path.)
+- `send()` failure: try ZeptoMail HTTPS API first; on failure fall back to nodemailer SMTP if configured. If both fail or neither is configured, register returns 500 but user remains PENDING_VERIFICATION — user can request resend later (retry path).
 - Resend rate-limited: return 429 "Too many requests. Try again later."
 - Verify endpoint down: token link returns error; user can resend; token remains valid until expiry.
 - Token cleanup: periodic delete of expired/used tokens (document as a scheduled job, out of MVP scope; can be a manual `DELETE ... WHERE expiresAt < now()`).
@@ -171,7 +181,7 @@ model EmailVerificationToken {
 
 ## Testing plan
 
-- **Unit** (`apps/api/test/*.spec.ts`): mock PrismaService; test token hashing (SHA-256), create/consume/revoke, expiry check, resend rate limit, mail `sendVerificationEmail` (mock transporter).
+- **Unit** (`apps/api/test/*.spec.ts`): mock PrismaService; test token hashing (SHA-256), create/consume/revoke, expiry check, resend rate limit, mail `sendVerificationEmail` (mock ZeptoMail `fetch` and nodemailer SMTP transporter).
 - **E2E** (`apps/api/test/auth.e2e-spec.ts`): register → expect pending (no cookie); call verify endpoint directly with token → expect ACTIVE + cookie; sign-in before verify → 401; sign-in after verify → 200 + cookie; resend ×4 → 429 on 4th; expired token → 410. Update existing e2e tests that assume register issues a JWT/sign-in works immediately after register.
 - **Web:** lint + check-types + build (no test script in web); manual sign-in/register/verify flow.
 - Run `./scripts/e2e-check.sh` (typecheck → lint → unit → e2e → build) before finishing.
@@ -190,11 +200,12 @@ model EmailVerificationToken {
 
 1. Add `EmailVerificationToken` model + `emailVerifiedAt` to `schema.prisma`; `prisma db push` + `prisma generate`.
 2. Create `EmailVerificationService` (token create/consume/revoke, SHA-256 hash, expiry, resend rate limit).
-3. Add `sendVerificationEmail` to `MailService` + template.
-4. Update `AuthService.register` (pending, no JWT, send verify email) and `AuthService.login` (block unverified).
-5. Update `loginOAuthUser` to mark ACTIVE/verified.
-6. Add controller routes: `GET /auth/verify-email`, `POST /auth/verify-email/resend`; update register/signin responses.
-7. Add `VerifiedEmailGuard`; apply to protected API routes.
-8. Update web sign-in (unverifed message + resend) and sign-up (check-email message).
-9. Update `.env.example` if new vars needed; write tests (unit + e2e).
-10. Run `./scripts/e2e-check.sh`.
+3. Refactor `MailService.send()`: ZeptoMail HTTPS API primary (port 443), nodemailer SMTP fallback. Add `sendViaZeptoMail()` using `fetch` with `ZEPTOMAIL_API_KEY`/`ZEPTOMAIL_FROM_EMAIL`/`ZEPTOMAIL_API_URL`. Keep SMTP env vars and nodemailer for fallback.
+4. Add `sendVerificationEmail` to `MailService` + template (link via `/api/auth/verify-email?token=` through Next.js proxy).
+5. Update `AuthService.register` (pending, no JWT, send verify email) and `AuthService.login` (block unverified).
+6. Update `loginOAuthUser` to mark ACTIVE/verified.
+7. Add controller routes: `GET /auth/verify-email`, `POST /auth/verify-email/resend`; update register/signin responses.
+8. Add `VerifiedEmailGuard`; apply to protected API routes.
+9. Update web sign-in (unverifed message + resend) and sign-up (check-email message); wrap `useSearchParams` in Suspense for Next.js 16 static prerendering.
+10. Add `ZEPTOMAIL_API_KEY`, `ZEPTOMAIL_FROM_EMAIL`, `ZEPTOMAIL_API_URL` to `.env.example`; write tests (unit + e2e).
+11. Run `./scripts/e2e-check.sh`.

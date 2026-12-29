@@ -24,6 +24,23 @@ export interface VerifyEmailInput {
   token: string;
 }
 
+interface ZeptoMailAddress {
+  address: string;
+  name?: string;
+}
+
+interface ZeptoMailRecipient {
+  email_address: ZeptoMailAddress;
+}
+
+interface ZeptoMailPayload {
+  from: ZeptoMailAddress;
+  to: ZeptoMailRecipient[];
+  subject: string;
+  content: string;
+  reply_to?: ZeptoMailAddress;
+}
+
 const escapeHtml = (value: string) =>
   value
     .replace(/&/g, '&amp;')
@@ -58,11 +75,104 @@ export class MailService {
     return this.transporter;
   }
 
-  private async send({ to, subject, text, html }: SendMailInput) {
+  private async sendViaZeptoMail(input: SendMailInput): Promise<void> {
+    const apiKey = process.env.ZEPTOMAIL_API_KEY;
+    const fromEmail = process.env.ZEPTOMAIL_FROM_EMAIL;
+    const apiUrl =
+      process.env.ZEPTOMAIL_API_URL ?? 'https://api.zeptomail.com/v1.1/email';
+
+    if (!apiKey || !fromEmail) {
+      throw new Error(
+        'ZeptoMail is not configured. Set ZEPTOMAIL_API_KEY and ZEPTOMAIL_FROM_EMAIL.',
+      );
+    }
+
+    const payload: ZeptoMailPayload = {
+      from: {
+        address: fromEmail,
+        name: process.env.MAIL_FROM_NAME ?? 'CreatorsRewards',
+      },
+      to: [
+        {
+          email_address: {
+            address: input.to,
+          },
+        },
+      ],
+      subject: input.subject,
+      content: input.html,
+    };
+
+    const response = await fetch(apiUrl, {
+      method: 'POST',
+      headers: {
+        Authorization: `Zoho-enczapikey ${apiKey}`,
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify(payload),
+    });
+
+    if (!response.ok) {
+      const body = await response.text().catch(() => '');
+      throw new Error(`ZeptoMail API failed (${response.status}): ${body}`);
+    }
+  }
+
+  private async sendViaSmtp(input: SendMailInput): Promise<void> {
     const from = process.env.MAIL_FROM ?? process.env.SMTP_USER;
-    // Log the recipient and subject only, never the body (it holds passwords)
-    this.logger.log(`Sending "${subject}" to ${to}`);
-    await this.getTransporter().sendMail({ from, to, subject, text, html });
+    await this.getTransporter().sendMail({
+      from,
+      to: input.to,
+      subject: input.subject,
+      text: input.text,
+      html: input.html,
+    });
+  }
+
+  /**
+   * Sends an email using ZeptoMail HTTPS API (port 443) as the primary
+   * transport, falling back to nodemailer SMTP if ZeptoMail fails or isn't
+   * configured. This guarantees delivery on Render's free tier, where outbound
+   * SMTP ports 25/465/587 are blocked but HTTPS (443) is not.
+   * Logs the recipient and subject only, never the body (it may hold passwords).
+   */
+  private async send(input: SendMailInput): Promise<void> {
+    this.logger.log(`Sending "${input.subject}" to ${input.to}`);
+
+    const zeptoConfigured =
+      Boolean(process.env.ZEPTOMAIL_API_KEY) &&
+      Boolean(process.env.ZEPTOMAIL_FROM_EMAIL);
+
+    if (zeptoConfigured) {
+      try {
+        await this.sendViaZeptoMail(input);
+        return;
+      } catch (err) {
+        this.logger.error(
+          `ZeptoMail send failed for ${input.to}: ${(err as Error).message}`,
+        );
+      }
+    }
+
+    const smtpConfigured =
+      Boolean(process.env.SMTP_HOST) &&
+      Boolean(process.env.SMTP_USER) &&
+      Boolean(process.env.SMTP_PASS);
+
+    if (smtpConfigured) {
+      try {
+        await this.sendViaSmtp(input);
+        return;
+      } catch (err) {
+        this.logger.error(
+          `SMTP send failed for ${input.to}: ${(err as Error).message}`,
+        );
+      }
+    }
+
+    throw new Error(
+      'Email could not be sent. Configure ZEPTOMAIL_API_KEY/ZEPTOMAIL_FROM_EMAIL (HTTPS, works on Render) or SMTP_HOST/SMTP_USER/SMTP_PASS.',
+    );
   }
 
   async sendWelcomeCredentials({
