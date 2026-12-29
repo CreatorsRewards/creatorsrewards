@@ -3,6 +3,7 @@ import { BadRequestException, UnauthorizedException } from '@nestjs/common';
 import { JwtService } from '@nestjs/jwt';
 import * as bcrypt from 'bcrypt';
 import { PrismaService } from 'src/prisma.service';
+import { EmailVerificationService } from './services/email-verification.service';
 import { AuthService } from './services/auth.service';
 import { LoginDto, RegisterDto } from './dto/local-auth.dto';
 
@@ -27,6 +28,10 @@ const mockJwtService = {
   signAsync: jest.fn().mockResolvedValue('mock-token'),
 };
 
+const mockEmailVerification = {
+  createAndSendToken: jest.fn().mockResolvedValue('mock-verification-token'),
+};
+
 describe('AuthService', () => {
   let service: AuthService;
 
@@ -43,6 +48,11 @@ describe('AuthService', () => {
           provide: JwtService,
           useValue: mockJwtService as unknown as JwtService,
         },
+        {
+          provide: EmailVerificationService,
+          useValue:
+            mockEmailVerification as unknown as EmailVerificationService,
+        },
       ],
     }).compile();
 
@@ -52,15 +62,18 @@ describe('AuthService', () => {
   describe('login', () => {
     const dto: LoginDto = { email: 'ada@b.com', password: 'password123' };
 
+    const verifiedUser = {
+      id: 'u1',
+      email: 'ada@b.com',
+      passwordHash: 'hashed-password',
+      role: 'UGC_CREATOR' as const,
+      mustChangePassword: false,
+      accountStatus: 'ACTIVE' as const,
+      emailVerifiedAt: new Date(),
+    };
+
     it('should return token, role and mustChangePassword for valid credentials', async () => {
-      const user = {
-        id: 'u1',
-        email: 'ada@b.com',
-        passwordHash: 'hashed-password',
-        role: 'UGC_CREATOR' as const,
-        mustChangePassword: false,
-      };
-      mockPrismaService.user.findUnique.mockResolvedValue(user);
+      mockPrismaService.user.findUnique.mockResolvedValue(verifiedUser);
 
       (bcrypt.compare as unknown as jest.Mock).mockResolvedValue(true);
 
@@ -112,16 +125,27 @@ describe('AuthService', () => {
     });
 
     it('should throw UnauthorizedException for wrong password', async () => {
-      const user = {
-        id: 'u1',
-        email: 'ada@b.com',
-        passwordHash: 'hashed-password',
-        role: 'UGC_CREATOR',
-        mustChangePassword: false,
-      };
-      mockPrismaService.user.findUnique.mockResolvedValue(user);
+      mockPrismaService.user.findUnique.mockResolvedValue(verifiedUser);
 
       (bcrypt.compare as unknown as jest.Mock).mockResolvedValue(false);
+
+      let error: unknown;
+      try {
+        await service.login(dto);
+      } catch (e) {
+        error = e;
+      }
+      expect(error).toBeInstanceOf(UnauthorizedException);
+    });
+
+    it('should throw UnauthorizedException when email is not verified', async () => {
+      mockPrismaService.user.findUnique.mockResolvedValue({
+        ...verifiedUser,
+        accountStatus: 'PENDING_VERIFICATION' as const,
+        emailVerifiedAt: null,
+      });
+
+      (bcrypt.compare as unknown as jest.Mock).mockResolvedValue(true);
 
       let error: unknown;
       try {
@@ -141,13 +165,14 @@ describe('AuthService', () => {
       role: 'UGC_CREATOR',
     };
 
-    it('should create a user and return a token', async () => {
+    it('should create a pending user and send a verification email (no token)', async () => {
       mockPrismaService.user.findUnique.mockResolvedValue(null);
       mockPrismaService.user.create.mockResolvedValue({
         id: 'u2',
         email: 'new@b.com',
         fullName: 'New User',
         role: 'UGC_CREATOR',
+        accountStatus: 'PENDING_VERIFICATION',
       });
 
       (bcrypt.hash as unknown as jest.Mock).mockResolvedValue(
@@ -169,9 +194,18 @@ describe('AuthService', () => {
           authProvider: 'local',
           authProviderId: null,
           role: 'UGC_CREATOR',
+          accountStatus: 'PENDING_VERIFICATION',
         },
+        omit: { passwordHash: true },
       });
-      expect(result).toEqual({ accessToken: 'mock-token' });
+      expect(mockEmailVerification.createAndSendToken).toHaveBeenCalledWith(
+        'u2',
+        'new@b.com',
+      );
+      expect(result).toEqual({
+        message:
+          'Account created. Check your email to verify before signing in.',
+      });
     });
 
     it('should throw BadRequestException when email already exists', async () => {

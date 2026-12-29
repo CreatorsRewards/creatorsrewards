@@ -154,9 +154,9 @@ export default function SignUpPage() {
         return;
       }
 
-      // No token logging or storage here. Have the proxy route set it as an
-      // HTTP-only cookie instead.
-      router.push(role === "UGC_CREATOR" ? "/creator" : "/brand/onboarding");
+      // Registration no longer issues a JWT. The user must verify their email
+      // before signing in. Send them to sign-in with a confirmation hint.
+      router.push(`/sign-in?registered=1`);
     } catch {
       setError("Something went wrong. Check your connection and try again.");
     } finally {
