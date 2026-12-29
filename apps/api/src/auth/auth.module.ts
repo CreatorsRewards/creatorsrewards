@@ -12,15 +12,20 @@ import { TikTokProvider } from './providers/tiktok.provider';
 import { XProvider } from './providers/x.provider';
 import { InstagramProvider } from './providers/instagram.provider';
 import { YouTubeProvider } from './providers/youtube.provider';
+import { EmailVerificationService } from './services/email-verification.service';
+import { VerifiedEmailGuard } from './guards/verified-email.guard';
+import { MailModule } from 'src/mail/mail.module';
 
 @Module({
-  imports: [PassportModule, PrismaModule],
+  imports: [PassportModule, PrismaModule, MailModule],
   controllers: [AuthController],
   providers: [
     AuthService,
     GoogleStrategy,
     GoogleAuthGuard,
     OAuthService,
+    EmailVerificationService,
+    VerifiedEmailGuard,
     GoogleProvider,
     FacebookProvider,
     TikTokProvider,
@@ -28,6 +33,6 @@ import { YouTubeProvider } from './providers/youtube.provider';
     InstagramProvider,
     YouTubeProvider,
   ],
-  exports: [OAuthService],
+  exports: [OAuthService, EmailVerificationService, VerifiedEmailGuard],
 })
 export class AuthModule {}

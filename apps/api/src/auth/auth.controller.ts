@@ -5,17 +5,14 @@ import {
   Param,
   Post,
   Query,
-  // Request,
   Res,
   UnauthorizedException,
-  // UseGuards,
 } from '@nestjs/common';
 
 import type { Response } from 'express';
 
-// import { GoogleAuthGuard } from './guards/google-auth.guard';
-// import { AuthService } from './services/auth.service';
 import { OAuthService } from './services/oauth.service';
+import { EmailVerificationService } from './services/email-verification.service';
 import { JwtAuthResponse } from './interfaces/oauth-user.interface';
 import { LoginDto, RegisterDto } from './dto/local-auth.dto';
 import { AuthService } from './services/auth.service';
@@ -25,6 +22,7 @@ export class AuthController {
   constructor(
     private readonly authService: AuthService,
     private readonly oauthService: OAuthService,
+    private readonly emailVerification: EmailVerificationService,
   ) {}
 
   // Helper method to keep cookie configuration DRY
@@ -44,17 +42,15 @@ export class AuthController {
     @Body() dto: RegisterDto,
     @Res({ passthrough: true }) res: Response,
   ): Promise<JwtAuthResponse> {
-    // 1. Service handles database + generates token string
-    const { accessToken } = await this.authService.register(dto);
+    // 1. Service handles database + verification email (no JWT issued yet)
+    const result = await this.authService.register(dto);
 
-    if (!accessToken) {
-      throw new UnauthorizedException('Authentication failed');
+    // 2. Only set the cookie when a token was actually issued (never for register)
+    if (result.accessToken) {
+      this.setTokenCookie(res, result.accessToken);
     }
 
-    // 2. Controller handles setting the cookie
-    this.setTokenCookie(res, accessToken);
-
-    return { message: 'Registered successfully' };
+    return { message: result.message ?? 'Registered successfully' };
   }
 
   @Post('signin')
@@ -65,7 +61,6 @@ export class AuthController {
     // 1. Service validates credentials + generates token string
     const { accessToken, role, mustChangePassword } =
       await this.authService.login(dto);
-    //Check if it exists first
 
     if (!accessToken) {
       throw new UnauthorizedException('Authentication failed');
@@ -75,6 +70,37 @@ export class AuthController {
     this.setTokenCookie(res, accessToken);
 
     return { message: 'Signed in successfully', role, mustChangePassword };
+  }
+
+  // --- EMAIL VERIFICATION ---
+
+  @Get('verify-email')
+  async verifyEmail(
+    @Query('token') token: string,
+    @Res({ passthrough: true }) res: Response,
+  ) {
+    if (!token) {
+      return res.redirect(
+        `${process.env.FRONTEND_URL}/sign-in?error=verify_failed`,
+      );
+    }
+
+    const user = await this.emailVerification.consumeToken(token);
+
+    // Issue a fresh JWT now that the email is verified.
+    const accessToken = this.authService.issueAccessToken({
+      id: user.id,
+      email: user.email,
+      role: user.role,
+    });
+    this.setTokenCookie(res, accessToken);
+
+    return res.redirect(`${process.env.FRONTEND_URL}/dashboard`);
+  }
+
+  @Post('verify-email/resend')
+  async resendVerificationEmail(@Body() body: { email: string }) {
+    return this.emailVerification.resend(body.email);
   }
 
   // --- OAUTH ROUTES ---

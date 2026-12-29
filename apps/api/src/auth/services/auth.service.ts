@@ -10,12 +10,14 @@ import { JwtAuthResponse, OAuthUser } from '../interfaces/oauth-user.interface';
 import { User } from '../../generated/prisma/client';
 import { LoginDto, RegisterDto } from '../dto/local-auth.dto';
 import * as bcrypt from 'bcrypt';
+import { EmailVerificationService } from './email-verification.service';
 
 @Injectable()
 export class AuthService {
   constructor(
     private readonly jwt: JwtService,
-    private readonly prisma: PrismaService, // Inject Prisma here
+    private readonly prisma: PrismaService,
+    private readonly emailVerification: EmailVerificationService,
   ) {}
 
   async loginOAuthUser(profile: OAuthUser): Promise<{ accessToken: string }> {
@@ -58,7 +60,19 @@ export class AuthService {
               `${profile.displayName || ''} ${profile.username || ''}`.trim() ||
               'New Creator',
             role: 'UGC_CREATOR',
+            // OAuth accounts are considered verified by the provider
+            accountStatus: 'ACTIVE',
+            emailVerifiedAt: new Date(),
             // passwordHash is left undefined because they used OAuth
+          },
+        });
+      } else if (user.accountStatus !== 'ACTIVE') {
+        // Existing OAuth-linked account: mark verified since the provider owns the email
+        user = await this.prisma.user.update({
+          where: { id: user.id },
+          data: {
+            accountStatus: 'ACTIVE',
+            emailVerifiedAt: new Date(),
           },
         });
       }
@@ -90,7 +104,7 @@ export class AuthService {
     const saltRounds = 10;
     const passwordHash = await bcrypt.hash(dto.password, saltRounds);
 
-    // 3. Create the user
+    // 3. Create the user as unverified
     const user = await this.prisma.user.create({
       data: {
         email: dto.email,
@@ -99,11 +113,25 @@ export class AuthService {
         authProvider: 'local', // Default based on your Prisma schema
         authProviderId: null, // Default based on your Prisma schema
         role: dto.role,
+        accountStatus: 'PENDING_VERIFICATION',
       },
+      omit: { passwordHash: true },
     });
 
-    // 4. Return JWT
-    return this.generateToken(user);
+    // 4. Create and send the verification email (no JWT issued yet).
+    // Mail is best-effort: the token is already stored so the user can always
+    // request a resend if the email never arrived.
+    try {
+      await this.emailVerification.createAndSendToken(user.id, dto.email);
+    } catch (err) {
+      console.error(
+        `Verification email to ${dto.email} failed: ${(err as Error).message}`,
+      );
+    }
+
+    return {
+      message: 'Account created. Check your email to verify before signing in.',
+    };
   }
 
   async login(dto: LoginDto): Promise<JwtAuthResponse> {
@@ -126,7 +154,14 @@ export class AuthService {
       throw new UnauthorizedException('Invalid email or password.');
     }
 
-    // 4. Return JWT
+    // 4. Gate sign-in on email verification
+    if (user.accountStatus !== 'ACTIVE' || !user.emailVerifiedAt) {
+      throw new UnauthorizedException(
+        'Please verify your email before signing in. Check your inbox, or request a new verification link.',
+      );
+    }
+
+    // 5. Return JWT
     const { accessToken } = this.generateToken(user);
 
     return {
@@ -144,5 +179,13 @@ export class AuthService {
     return {
       accessToken: this.jwt.sign(payload),
     };
+  }
+
+  /**
+   * Issues a fresh access token for a verified user (used after email
+   * verification so the user receives a cookie without signing in again).
+   */
+  issueAccessToken(user: Pick<User, 'id' | 'email' | 'role'>): string {
+    return this.jwt.sign({ sub: user.id, email: user.email, role: user.role });
   }
 }

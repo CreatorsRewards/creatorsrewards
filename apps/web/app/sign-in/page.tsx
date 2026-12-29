@@ -2,8 +2,8 @@
 
 import { useState } from "react";
 import Link from "next/link";
-import { useRouter } from "next/navigation";
-import { ArrowLeft } from "lucide-react";
+import { useRouter, useSearchParams } from "next/navigation";
+import { ArrowLeft, Mail } from "lucide-react";
 import {
   SiGoogle,
   SiYoutube,
@@ -55,6 +55,8 @@ const OAUTH_PROVIDERS: {
 
 export default function SignInPage() {
   const router = useRouter();
+  const searchParams = useSearchParams();
+  const registered = searchParams.get("registered") === "1";
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [submitting, setSubmitting] = useState(false);
@@ -86,6 +88,17 @@ export default function SignInPage() {
         const message = Array.isArray(data?.message)
           ? data.message.join(", ")
           : data?.message;
+
+        // When the email isn't verified yet, send the user to a dedicated page
+        // where they can resend the verification link instead of showing the
+        // error inline.
+        if (/please verify your email/i.test(message ?? "")) {
+          router.push(
+            `/verify-email?email=${encodeURIComponent(email.trim())}`,
+          );
+          return;
+        }
+
         setError(message ?? "Incorrect email or password.");
         return;
       }
@@ -129,15 +142,21 @@ export default function SignInPage() {
         </p>
       </div>
 
+      {registered && (
+        <p
+          className={`mt-4 rounded-lg bg-blue-50 px-3 py-2 text-[14px] leading-5 text-blue-700`}
+        >
+          Account created. Check your inbox to verify your email, then sign in
+          here.
+        </p>
+      )}
+
       <form
         onSubmit={handleCredentialsSignIn}
         className="mt-6 flex flex-1 flex-col gap-4"
       >
         {error && (
-          <p
-            role="alert"
-            className="rounded-lg bg-red-50 px-3 py-2 text-[14px] leading-5 text-red-700"
-          >
+          <p role="alert" className="rounded-lg bg-red-50 px-3 py-2 text-[14px] leading-5 text-red-700">
             {error}
           </p>
         )}
