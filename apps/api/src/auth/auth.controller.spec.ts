@@ -4,6 +4,7 @@ import type { Response } from 'express';
 import { AuthController } from './auth.controller';
 import { AuthService } from './services/auth.service';
 import { OAuthService } from './services/oauth.service';
+import { EmailVerificationService } from './services/email-verification.service';
 import { LoginDto, RegisterDto } from './dto/local-auth.dto';
 
 jest.mock('src/prisma.service', () => ({
@@ -18,6 +19,10 @@ const mockAuthService = {
 const mockOAuthService = {
   getAuthorizationUrl: jest.fn(),
   handleCallback: jest.fn(),
+};
+
+const mockEmailVerification = {
+  resend: jest.fn(),
 };
 
 const mockResponse = {
@@ -40,6 +45,11 @@ describe('AuthController', () => {
         {
           provide: OAuthService,
           useValue: mockOAuthService as unknown as OAuthService,
+        },
+        {
+          provide: EmailVerificationService,
+          useValue:
+            mockEmailVerification as unknown as EmailVerificationService,
         },
       ],
     }).compile();

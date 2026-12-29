@@ -2,6 +2,7 @@ import { Test, TestingModule } from '@nestjs/testing';
 import { INestApplication } from '@nestjs/common';
 import request from 'supertest';
 import { App } from 'supertest/types';
+import * as crypto from 'crypto';
 import { AuthModule } from './../src/auth/auth.module';
 import { PrismaService } from './../src/prisma.service';
 
@@ -17,6 +18,10 @@ interface SigninBody {
   message: string;
   role: string;
   mustChangePassword: boolean;
+}
+
+function hashToken(token: string): string {
+  return crypto.createHash('sha256').update(token).digest('hex');
 }
 
 describe('Auth (e2e)', () => {
@@ -35,6 +40,9 @@ describe('Auth (e2e)', () => {
 
   afterAll(async () => {
     // Clean up test users so the test database is left tidy for the next run.
+    await prisma.emailVerificationToken.deleteMany({
+      where: { user: { email: { contains: '@e2e.test' } } },
+    });
     await prisma.user.deleteMany({
       where: { email: { contains: '@e2e.test' } },
     });
@@ -42,7 +50,7 @@ describe('Auth (e2e)', () => {
   });
 
   describe('POST /auth/register', () => {
-    it('should register a new user and set the access_token cookie', async () => {
+    it('should register a new user as unverified (no cookie) and send verification email', async () => {
       const res = await request(app.getHttpServer())
         .post('/auth/register')
         .send({
@@ -53,13 +61,27 @@ describe('Auth (e2e)', () => {
         })
         .expect(201);
 
-      expect(res.headers['set-cookie']).toBeDefined();
+      expect(res.headers['set-cookie']).toBeUndefined();
       const body = res.body as RegisterBody;
-      expect(body.message).toBe('Registered successfully');
+      expect(body.message).toContain('Check your email to verify');
+
+      // The user exists but is unverified.
+      const user = await prisma.user.findUnique({
+        where: { email: 'register@e2e.test' },
+      });
+      expect(user).not.toBeNull();
+      expect(user?.accountStatus).toBe('PENDING_VERIFICATION');
+      expect(user?.emailVerifiedAt).toBeNull();
+
+      // A verification token was created for the user.
+      const token = await prisma.emailVerificationToken.findFirst({
+        where: { userId: user!.id, used: false, revoked: false },
+      });
+      expect(token).not.toBeNull();
+      expect(token!.expiresAt.getTime()).toBeGreaterThan(Date.now());
     });
 
     it('should reject a duplicate email', async () => {
-      // First registration creates the user
       await request(app.getHttpServer())
         .post('/auth/register')
         .send({
@@ -70,7 +92,6 @@ describe('Auth (e2e)', () => {
         })
         .expect(201);
 
-      // Second registration with same email should fail
       await request(app.getHttpServer())
         .post('/auth/register')
         .send({
@@ -83,30 +104,148 @@ describe('Auth (e2e)', () => {
     });
   });
 
+  describe('GET /auth/verify-email', () => {
+    it('should verify a valid token, issue a JWT cookie and redirect', async () => {
+      const rawToken = 'verification-token-e2e-valid';
+      const user = await prisma.user.create({
+        data: {
+          email: 'verify@e2e.test',
+          passwordHash: '$2b$10$hash',
+          fullName: 'Verify User',
+          accountStatus: 'PENDING_VERIFICATION',
+        },
+      });
+
+      await prisma.emailVerificationToken.create({
+        data: {
+          userId: user.id,
+          tokenHash: hashToken(rawToken),
+          expiresAt: new Date(Date.now() + 24 * 60 * 60 * 1000),
+        },
+      });
+
+      const res = await request(app.getHttpServer())
+        .get(`/auth/verify-email?token=${rawToken}`)
+        .expect(302);
+
+      expect(res.headers['set-cookie']).toBeDefined();
+      expect(res.headers.location).toContain('/dashboard');
+
+      const updated = await prisma.user.findUnique({ where: { id: user.id } });
+      expect(updated?.accountStatus).toBe('ACTIVE');
+      expect(updated?.emailVerifiedAt).not.toBeNull();
+
+      const tokenRecord = await prisma.emailVerificationToken.findUnique({
+        where: {
+          id: (await prisma.emailVerificationToken.findFirst({
+            where: { userId: user.id },
+          }))!.id,
+        },
+      });
+      expect(tokenRecord?.used).toBe(true);
+    });
+
+    it('should reject an expired token', async () => {
+      const rawToken = 'verification-token-e2e-expired';
+      const user = await prisma.user.create({
+        data: {
+          email: 'verify-expired@e2e.test',
+          passwordHash: '$2b$10$hash',
+          fullName: 'Expired User',
+          accountStatus: 'PENDING_VERIFICATION',
+        },
+      });
+
+      await prisma.emailVerificationToken.create({
+        data: {
+          userId: user.id,
+          tokenHash: hashToken(rawToken),
+          expiresAt: new Date(Date.now() - 1000), // already expired
+        },
+      });
+
+      await request(app.getHttpServer())
+        .get(`/auth/verify-email?token=${rawToken}`)
+        .expect(400);
+    });
+
+    it('should reject an unknown token', async () => {
+      await request(app.getHttpServer())
+        .get('/auth/verify-email?token=does-not-exist')
+        .expect(400);
+    });
+  });
+
   describe('POST /auth/signin', () => {
     beforeAll(async () => {
-      // Create a user to sign in with
+      // Create an unverified user
+      await request(app.getHttpServer()).post('/auth/register').send({
+        email: 'unverified@e2e.test',
+        password: 'password123',
+        fullName: 'Unverified User',
+        role: 'UGC_CREATOR',
+      });
+    });
+
+    it('should block sign-in when email is not verified', async () => {
+      await request(app.getHttpServer())
+        .post('/auth/signin')
+        .send({ email: 'unverified@e2e.test', password: 'password123' })
+        .expect(401);
+    });
+
+    it('should sign in after the email is verified', async () => {
+      // Verify the user directly via a known token
+      const user = await prisma.user.findUnique({
+        where: { email: 'unverified@e2e.test' },
+      });
+      const rawToken = 'verify-then-signin-e2e';
+      await prisma.emailVerificationToken.create({
+        data: {
+          userId: user!.id,
+          tokenHash: hashToken(rawToken),
+          expiresAt: new Date(Date.now() + 24 * 60 * 60 * 1000),
+        },
+      });
+
+      await request(app.getHttpServer())
+        .get(`/auth/verify-email?token=${rawToken}`)
+        .expect(302);
+
+      // Now sign in should succeed.
+      const res = await request(app.getHttpServer())
+        .post('/auth/signin')
+        .send({ email: 'unverified@e2e.test', password: 'password123' })
+        .expect(200);
+
+      expect(res.headers['set-cookie']).toBeDefined();
+      const body = res.body as SigninBody;
+      expect(body.message).toBe('Signed in successfully');
+    });
+
+    it('should reject wrong password', async () => {
+      // Create a verified user
       await request(app.getHttpServer()).post('/auth/register').send({
         email: 'signin@e2e.test',
         password: 'password123',
         fullName: 'E2E SignIn User',
         role: 'UGC_CREATOR',
       });
-    });
+      const user = await prisma.user.findUnique({
+        where: { email: 'signin@e2e.test' },
+      });
+      const rawToken = 'signin-verify-e2e';
+      await prisma.emailVerificationToken.create({
+        data: {
+          userId: user!.id,
+          tokenHash: hashToken(rawToken),
+          expiresAt: new Date(Date.now() + 24 * 60 * 60 * 1000),
+        },
+      });
+      await request(app.getHttpServer())
+        .get(`/auth/verify-email?token=${rawToken}`)
+        .expect(302);
 
-    it('should sign in and set the access_token cookie', async () => {
-      const res = await request(app.getHttpServer())
-        .post('/auth/signin')
-        .send({ email: 'signin@e2e.test', password: 'password123' })
-        .expect(200);
-
-      expect(res.headers['set-cookie']).toBeDefined();
-      const body = res.body as SigninBody;
-      expect(body.message).toBe('Signed in successfully');
-      expect(body.role).toBe('UGC_CREATOR');
-    });
-
-    it('should reject wrong password', async () => {
       await request(app.getHttpServer())
         .post('/auth/signin')
         .send({ email: 'signin@e2e.test', password: 'wrongpassword' })
@@ -118,6 +257,38 @@ describe('Auth (e2e)', () => {
         .post('/auth/signin')
         .send({ email: 'nonexistent@e2e.test', password: 'password123' })
         .expect(401);
+    });
+  });
+
+  describe('POST /auth/verify-email/resend', () => {
+    it('should rate-limit resends to 3 per hour per email', async () => {
+      // Ensure a pending user exists
+      await request(app.getHttpServer()).post('/auth/register').send({
+        email: 'resend@e2e.test',
+        password: 'password123',
+        fullName: 'Resend User',
+        role: 'UGC_CREATOR',
+      });
+
+      for (let i = 0; i < 3; i++) {
+        await request(app.getHttpServer())
+          .post('/auth/verify-email/resend')
+          .send({ email: 'resend@e2e.test' })
+          .expect(200);
+      }
+
+      // The 4th resend within the hour should be rate-limited.
+      await request(app.getHttpServer())
+        .post('/auth/verify-email/resend')
+        .send({ email: 'resend@e2e.test' })
+        .expect(400);
+    });
+
+    it('should return a generic message for a non-existent email', async () => {
+      await request(app.getHttpServer())
+        .post('/auth/verify-email/resend')
+        .send({ email: 'does-not-exist@e2e.test' })
+        .expect(200);
     });
   });
 });

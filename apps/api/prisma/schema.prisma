@@ -132,6 +132,7 @@ model User {
   credentialsExpiresAt DateTime? // temp password stops working after this
   accountStatus              AccountStatus @default(PENDING_VERIFICATION)
   failedVerificationAttempts Int           @default(0) // Locks after 2 fails
+  emailVerifiedAt            DateTime?     // null = email not yet verified
 
   authProvider               String        @default("local") // 'local', 'google', 'tiktok', etc.
   authProviderId             String?       @unique           // The unique ID from Google/TikTok
@@ -151,9 +152,24 @@ model User {
   transactions               Transaction[]
   reviewedApplications       CampaignApplication[] @relation("AdminReviewer")
   reviewedSubmissions        Submission[]          @relation("AdminSubmissionReviewer")
+  verificationTokens         EmailVerificationToken[]
 
   createdAt                  DateTime      @default(now())
   updatedAt                  DateTime      @updatedAt
+}
+
+model EmailVerificationToken {
+  id        String   @id @default(uuid())
+  userId    String
+  user      User     @relation(fields: [userId], references: [id])
+  tokenHash String   @unique
+  expiresAt DateTime
+  used      Boolean  @default(false)
+  revoked   Boolean  @default(false)
+  createdAt DateTime @default(now())
+
+  @@index([userId])
+  @@index([expiresAt])
 }
 
 model SocialAccount {
