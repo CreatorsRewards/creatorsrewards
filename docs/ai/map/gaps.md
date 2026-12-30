@@ -3,7 +3,6 @@ covers: apps/web/lib/actions/auth.ts, apps/web/app/creator/campaigns/[id]/worksp
 # Gaps / Tech Debt
 - `apps/web/lib/actions/auth.ts` — `submitAuth` placeholder; needs real `fetch` to `${process.env.API_URL}`.
 - `apps/web/app/creator/campaigns/[id]/workspace/page.tsx` + `apps/web/app/components/creator/WorkspaceParts.tsx` — workspace transitions are client-side only; no upload/link/caption persistence or backend wiring.
-- `apps/web/app/forgot-password/page.tsx` + `apps/web/app/reset-password/page.tsx` — Nest API lacks forgot-password/verify-code/reset-password endpoints; code step is client-side mock.
 - `apps/web/app/onboarding/*` + `apps/web/app/components/onboarding/OnboardingScreens.tsx` — client-side mock only; no account creation/API calls.
 - `apps/web/app/brand/*` + `apps/web/app/components/brand/BrandScreens.tsx` — client-side mock only; no API/persistence.
 - `apps/web/app/creator/{uploads,analytics}/page.tsx` — placeholder stubs; no Figma frames; nav entries to be hidden.
