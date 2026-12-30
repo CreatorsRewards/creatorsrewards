@@ -4,6 +4,7 @@ import { JwtService } from '@nestjs/jwt';
 import * as bcrypt from 'bcrypt';
 import { PrismaService } from 'src/prisma.service';
 import { EmailVerificationService } from './services/email-verification.service';
+import { EmailService } from 'src/mail/email.service';
 import { AuthService } from './services/auth.service';
 import { LoginDto, RegisterDto } from './dto/local-auth.dto';
 
@@ -21,6 +22,12 @@ const mockPrismaService = {
     findUnique: jest.fn(),
     create: jest.fn(),
   },
+  passwordResetToken: {
+    updateMany: jest.fn(),
+    create: jest.fn(),
+    findUnique: jest.fn(),
+    update: jest.fn(),
+  },
 };
 
 const mockJwtService = {
@@ -30,6 +37,10 @@ const mockJwtService = {
 
 const mockEmailVerification = {
   createAndSendToken: jest.fn().mockResolvedValue('mock-verification-token'),
+};
+
+const mockEmailService = {
+  sendEmail: jest.fn().mockResolvedValue(true),
 };
 
 describe('AuthService', () => {
@@ -52,6 +63,10 @@ describe('AuthService', () => {
           provide: EmailVerificationService,
           useValue:
             mockEmailVerification as unknown as EmailVerificationService,
+        },
+        {
+          provide: EmailService,
+          useValue: mockEmailService as unknown as EmailService,
         },
       ],
     }).compile();
@@ -221,6 +236,64 @@ describe('AuthService', () => {
         error = e;
       }
       expect(error).toBeInstanceOf(BadRequestException);
+    });
+  });
+
+  describe('verifyResetToken', () => {
+    it('should return valid: true for a valid unused unexpired token', async () => {
+      mockPrismaService.passwordResetToken.findUnique.mockResolvedValue({
+        id: 'rt1',
+        userId: 'u1',
+        tokenHash: 'hash',
+        expiresAt: new Date(Date.now() + 60 * 60 * 1000),
+        used: false,
+        revoked: false,
+        user: { id: 'u1', passwordHash: 'hashed' },
+      });
+
+      const result = await service.verifyResetToken('valid-token');
+
+      expect(result).toEqual({ valid: true });
+    });
+
+    it('should return valid: false for a used token', async () => {
+      mockPrismaService.passwordResetToken.findUnique.mockResolvedValue({
+        id: 'rt1',
+        userId: 'u1',
+        tokenHash: 'hash',
+        expiresAt: new Date(Date.now() + 60 * 60 * 1000),
+        used: true,
+        revoked: false,
+        user: { id: 'u1', passwordHash: 'hashed' },
+      });
+
+      const result = await service.verifyResetToken('used-token');
+
+      expect(result.valid).toBe(false);
+    });
+
+    it('should return valid: false for an expired token', async () => {
+      mockPrismaService.passwordResetToken.findUnique.mockResolvedValue({
+        id: 'rt1',
+        userId: 'u1',
+        tokenHash: 'hash',
+        expiresAt: new Date(Date.now() - 1000),
+        used: false,
+        revoked: false,
+        user: { id: 'u1', passwordHash: 'hashed' },
+      });
+
+      const result = await service.verifyResetToken('expired-token');
+
+      expect(result.valid).toBe(false);
+    });
+
+    it('should return valid: false when token not found', async () => {
+      mockPrismaService.passwordResetToken.findUnique.mockResolvedValue(null);
+
+      const result = await service.verifyResetToken('missing-token');
+
+      expect(result.valid).toBe(false);
     });
   });
 });

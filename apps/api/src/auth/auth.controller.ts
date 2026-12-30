@@ -103,6 +103,26 @@ export class AuthController {
     return this.emailVerification.resend(body.email);
   }
 
+  // --- PASSWORD RESET ---
+
+  @Post('forgot-password')
+  async forgotPassword(@Body() body: { email: string }) {
+    return this.authService.forgotPassword(body.email);
+  }
+
+  @Post('reset-password')
+  async resetPassword(@Body() body: { token: string; password: string }) {
+    return this.authService.resetPassword(body.token, body.password);
+  }
+
+  @Get('verify-reset-token')
+  async verifyResetToken(@Query('token') token?: string) {
+    if (!token) {
+      return { valid: false, message: 'Missing reset token.' };
+    }
+    return this.authService.verifyResetToken(token);
+  }
+
   // --- OAUTH ROUTES ---
   @Get(':provider')
   login(@Param('provider') provider: string, @Res() res: Response) {
