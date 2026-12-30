@@ -6,7 +6,7 @@ import {
 } from '@nestjs/common';
 import * as crypto from 'crypto';
 import { PrismaService } from 'src/prisma.service';
-import { MailService } from 'src/mail/mail.service';
+import { EmailService } from 'src/mail/email.service';
 
 const TOKEN_TTL_MS = 24 * 60 * 60 * 1000; // 24 hours
 const RESEND_LIMIT = 3;
@@ -24,7 +24,7 @@ export class EmailVerificationService {
 
   constructor(
     private readonly prisma: PrismaService,
-    private readonly mail: MailService,
+    private readonly email: EmailService,
   ) {}
 
   private hashToken(token: string): string {
@@ -85,10 +85,19 @@ export class EmailVerificationService {
     });
 
     try {
-      await this.mail.sendVerificationEmail({
+      const appUrl = (
+        process.env.FRONTEND_URL ?? 'http://localhost:3000'
+      ).replace(/\/$/, '');
+      const verifyUrl = `${appUrl}/api/auth/verify-email?token=${token}`;
+
+      await this.email.sendEmail({
+        templateId: 'verify-email',
         to: email,
-        name: user.fullName ?? undefined,
-        token,
+        variables: {
+          name: user.fullName ?? undefined,
+          token,
+          verifyUrl,
+        },
       });
     } catch (err) {
       // Token is already stored, so the user can verify (or resend) even if

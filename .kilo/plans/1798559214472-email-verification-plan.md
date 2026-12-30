@@ -1,65 +1,44 @@
-# Email Verification System — Implementation Plan
+# Centralized Transactional Email System — Implementation Plan
 
-**Goal:** Ensure a user's email is verified before they can sign in / access the app with their standard email address, via a reliable verification workflow from account creation through sign-in.
+**Goal:** A single, DRY, provider-agnostic email-sending layer that all features (verify-email, password-reset, forgot-password, welcome-credentials, etc.) call through one simple interface, with ZeptoMail (HTTPS, port 443) as primary and nodemailer SMTP as fallback. No duplicate sends, configurable provider order, templates separated from sending logic.
 
-**Status:** Decisions resolved (see below). Ready for implementation.
+**Stack:** NestJS 11 + Prisma + PostgreSQL (apps/api), Next.js 16 (apps/web), pnpm, Turborepo monorepo.
 
 ---
-
-## Constraint: Render blocks outbound SMTP
-
-Render free web services block outbound SMTP ports 25, 465, and 587 (paid allows 465/587, port 25 always blocked). HTTPS port 443 is not blocked. SMTP-based email delivery will fail with silent connection timeouts on Render. The mail service must use an HTTPS transactional email API instead of (or in addition to) nodemailer SMTP.
-
 
 ## Decisions (resolved with user)
 
 | # | Decision | Value |
 |---|----------|-------|
-| 1 | Sign-in gate for unverified email/password accounts | **Block** (401 "verify your email") until verified; resend option offered |
-| 2 | OAuth accounts | Skip verification; marked ACTIVE/verified on creation (provider verified email) |
-| 3 | Verification delivery | Single-use time-limited **link** (`GET /auth/verify-email?token=`); on success mark verified, issue fresh JWT (httpOnly cookie), redirect to dashboard |
-| 4 | Token expiry / resend / revocation | 24h expiry, single-use (consumed on verify), max 3 resends/hour per email, new token revokes prior unverified tokens for that user |
+| 1 | Provider order | ZeptoMail primary, SMTP fallback (configurable via `EMAIL_PROVIDER_ORDER` later) |
+| 2 | Dedup storage | In-memory `Map` with 5-minute TTL, keyed by recipient+template+variables hash |
+| 3 | Password reset token storage | Prisma `PasswordResetToken` model (mirrors `EmailVerificationToken`) |
+| 4 | Template format | Inline TypeScript render functions in a registry (type-safe, no new file format) |
+| 5 | Public API | Single `sendEmail({ type, to, variables })` method on `EmailService` |
 
 ---
 
-## Reused (existing code to build on)
+## Reused (existing code)
 
-- `apps/api/prisma/schema.prisma` — `User` already has `accountStatus` (PENDING_VERIFICATION/ACTIVE/LOCKED), `failedVerificationAttempts`, `email`, `passwordHash`, `authProvider`.
-- `apps/api/src/auth/auth.controller.ts` — `POST /auth/register`, `POST /auth/signin`, cookie helper `setTokenCookie`.
-- `apps/api/src/auth/services/auth.service.ts` — `register`, `login`, `generateToken`, `loginOAuthUser`.
-- `apps/api/src/mail/mail.service.ts` — `MailService` (nodemailer SMTP), `sendWelcomeCredentials` template pattern; env `SMTP_HOST/PORT/USER/PASS`, `APP_URL`, `MAIL_FROM`.
-- `apps/api/src/mail/mail.module.ts` — `MailModule` (exported), imported in `AppModule`.
-- `apps/web/proxy.ts` — role-based middleware, `ROLE_DASHBOARD_MAP`, matcher includes `/sign-in`, `/sign-up`.
-- `apps/web/app/sign-in/page.tsx`, `apps/web/app/sign-up/page.tsx` — existing pages that POST via `/api/*` proxy.
-- `apps/api/test/auth.e2e-spec.ts` — e2e auth test pattern (supertest, `DATABASE_URL_TEST`, cleanup by `@e2e.test`).
-- `apps/api/src/auth/auth.controller.spec.ts` — unit spec pattern (mocked prisma/service).
-
-Missing (to create):
-- `EmailVerificationToken` Prisma model.
-- `POST /auth/verify-email/resend`, `GET /auth/verify-email` routes + service.
-- Verification email template in `MailService`.
-- Verification gating in `login` and a guard on protected API routes.
-- Web verify/resend handling + updated sign-in/register UI messages.
+- `apps/api/src/mail/mail.service.ts` — `MailService` with ZeptoMail-primary + SMTP-fallback `send()` (refactor into adapters)
+- `apps/api/src/mail/mail.module.ts` — `MailModule` (providers + exports)
+- `apps/api/src/auth/services/email-verification.service.ts` — `EmailVerificationService` (calls `mail.sendVerificationEmail`)
+- `apps/api/prisma/schema.prisma` — `User`, `EmailVerificationToken`, `AccountStatus` enum
+- `apps/api/src/auth/auth.controller.ts` — `POST /auth/register`, `POST /auth/signin`, `GET /auth/verify-email`, `POST /auth/verify-email/resend`
+- `apps/api/src/auth/services/auth.service.ts` — `register`, `login`, `loginOAuthUser`
 
 ---
 
-## Data model
+## Data model additions (`apps/api/prisma/schema.prisma`)
 
-Add to `apps/api/prisma/schema.prisma`:
+Add `PasswordResetToken` model:
 
 ```prisma
-model User {
-  ...
-  emailVerifiedAt   DateTime?   // null = not yet verified
-  accountStatus     AccountStatus @default(PENDING_VERIFICATION)
-  ...
-}
-
-model EmailVerificationToken {
+model PasswordResetToken {
   id        String   @id @default(uuid())
   userId    String
   user      User     @relation(fields: [userId], references: [id])
-  tokenHash String   @unique      // SHA-256 of the raw token
+  tokenHash String   @unique
   expiresAt DateTime
   used      Boolean  @default(false)
   revoked   Boolean  @default(false)
@@ -70,142 +49,231 @@ model EmailVerificationToken {
 }
 ```
 
-- `accountStatus` PENDING_VERIFICATION → ACTIVE on verify (reused; no new enum).
-- `emailVerifiedAt` audit timestamp.
-- Token stored as **SHA-256 hash only** — never plaintext.
-- Index on `expiresAt` to support cleanup jobs.
+Run `prisma db push` + `prisma generate` after schema change.
 
 ---
 
-## Backend changes
+## Architecture
 
-### 1. Prisma + service
-- Run `prisma db push` / migration, then `npx prisma generate` in `apps/api`.
-- New `EmailVerificationService` (or add to `AuthService`):
-  - `createToken(userId, email)` → generates crypto.randomBytes(32) hex token, hashes SHA-256, saves `tokenHash`, `expiresAt = now + 24h`, revokes any existing unverified/revoked tokens for the user, returns raw token (only once).
-  - `consumeToken(token)` → hash, find token, validate `!used && !revoked && expiresAt > now`, return user.
-  - `markVerified(user)` → set `accountStatus = ACTIVE`, `emailVerifiedAt = now`, mark token used.
-  - `resendToken(email)` → find user; if unverified and under rate limit, create+send new token. Generic response regardless of whether email exists (no enumeration).
-- Rate-limit resend in memory (e.g., `Map<email, {count, windowStart}>`) or a lightweight store; 3/hour per email. (Redis if added later; keep in-memory for MVP, documented as a limitation.)
+### Layer 1: Provider interface (`apps/api/src/mail/providers/email-provider.interface.ts`)
 
-### 2. Auth controller
-- `POST /auth/register`: create user with `accountStatus = PENDING_VERIFICATION` (do **not** issue JWT), create verification token, send verification email, return `201 { message: 'Account created. Verify your email before signing in.' }`. Duplicate email → generic 400 (no enumeration beyond existing).
-- `POST /auth/signin`: after password validation, if `user.accountStatus !== ACTIVE` → 401 `Please verify your email before signing in. Check your inbox (or request a new link).` Else issue JWT as today.
-- `GET /auth/verify-email?token=`: consume token, mark user verified, issue fresh JWT via `setTokenCookie`, 303 redirect to `${FRONTEND_URL}/dashboard`. On invalid/expired/used token → 400/410 with message, redirect to `${FRONTEND_URL}/sign-in?error=verify_failed`.
-- `POST /auth/verify-email/resend`: rate-limited resend; generic success message.
+```ts
+export interface EmailProvider {
+  readonly name: string;
+  readonly isConfigured: boolean;
+  send(input: SendMailInput): Promise<void>;
+}
 
-### 3. Mail service
+export interface SendMailInput {
+  to: string;
+  subject: string;
+  text: string;
+  html: string;
+}
+```
 
-- `sendVerificationEmail({to, name, token, appUrl})` → link `${appUrl}/api/auth/verify-email?token=${token}`, HTML + text, subject "Verify your email", never log token/body (log recipient+subject only, existing pattern).
-- `send()` transport: try ZeptoMail HTTPS API first (port 443); on failure, fall back to nodemailer SMTP if SMTP env vars are configured. This guarantees email works on Render's free tier where SMTP ports are blocked.
-- ZeptoMail env vars: `ZEPTOMAIL_API_KEY` (required), `ZEPTOMAIL_FROM_EMAIL` (required), `ZEPTOMAIL_API_URL` (optional, default `https://api.zeptomail.com/v1.1/email`).
-- Existing SMTP env vars (`SMTP_HOST/PORT/USER/PASS`, `MAIL_FROM`) and nodemailer dependency are kept for the SMTP fallback path.
-- Existing `sendWelcomeCredentials` left unchanged (waitlist flow) — uses the same `send()` transport (ZeptoMail primary, SMTP fallback).
+### Layer 2: Provider adapters
 
+- `ZeptoMailProvider` (`apps/api/src/mail/providers/zeptomail.provider.ts`) — `fetch` POST to `https://api.zeptomail.com/v1.1/email`, header `Authorization: Zoho-enczapikey <KEY>`
+- `SmtpProvider` (`apps/api/src/mail/providers/smtp.provider.ts`) — nodemailer `createTransport` + `sendMail`
 
-### 4. Guards / protected routes
-- Add Nest `VerifiedEmailGuard` (checks `request.user.accountStatus === ACTIVE`) applied to protected API controllers/routes (or global with auth routes exempt). Prevents stale JWTs from unverified users accessing API data.
-- Web `proxy.ts`: unchanged for JWT signature; unverified users who somehow hold a JWT reach dashboard but API calls 403 → frontend redirects to sign-in/verify. Documented.
+Each provider validates its own env vars in `isConfigured` and throws a descriptive error if missing. Neither logs tokens/bodies.
 
-### 5. OAuth
-- `loginOAuthUser`: mark OAuth-created/linked users `accountStatus = ACTIVE`, `emailVerifiedAt = now` (skip verification).
+### Layer 3: Dedup / idempotency (`apps/api/src/mail/email-idempotency.ts`)
 
-### 6. Waitlist conversion (note)
-- `waitlistConvert` continues to set `accountStatus = ACTIVE` (admin-invited, already vetted) — verify this in `users.service.ts`; if not, set it.
+```ts
+interface DedupRecord { count: number; windowStart: number; }
+
+export class EmailIdempotency {
+  private readonly store = new Map<string, DedupRecord>();
+  private readonly ttlMs = 5 * 60 * 1000; // 5 minutes
+
+  keyFor(to: string, templateId: string, variables: Record<string, unknown>): string {
+    const payload = JSON.stringify({ to, templateId, variables });
+    return crypto.createHash('sha256').update(payload).digest('hex');
+  }
+
+  isAllowed(key: string): boolean {
+    const now = Date.now();
+    const record = this.store.get(key);
+    if (!record) return true;
+    if (now - record.windowStart > this.ttlMs) {
+      this.store.set(key, { count: 1, windowStart: now });
+      return true;
+    }
+    return record.count < 1; // max 1 send per key per TTL window
+  }
+
+  record(key: string): void {
+    const now = Date.now();
+    const record = this.store.get(key);
+    if (!record || now - record.windowStart > this.ttlMs) {
+      this.store.set(key, { count: 1, windowStart: now });
+      return;
+    }
+    record.count += 1;
+  }
+}
+```
+
+### Layer 4: Orchestrator (`apps/api/src/mail/email-sender.ts`)
+
+`EmailSender` holds an ordered list of `EmailProvider` instances. `send(input)`:
+
+1. Compute idempotency key; if already sent within TTL, return early (no duplicate).
+2. Iterate providers in configured order:
+   - Skip if `!provider.isConfigured`.
+   - Try `provider.send(input)`.
+   - On **network/transport error** (fetch timeout, ECONNREFUSED, ECONNRESET): retry same provider up to `MAX_PROVIDER_RETRIES` (default 2) with short backoff; if still failing, continue to next provider.
+   - On **4xx/auth/config error** from provider: do NOT retry same provider; log and continue to next provider.
+   - On success: record idempotency key, return.
+3. If all providers fail/exhausted: throw `EmailSendError` listing all failures. Do not silently drop.
+
+Provider order from `EMAIL_PROVIDER_ORDER` env var (comma-separated, e.g. `zeptomail,smtp`), default `zeptomail,smtp`.
+
+### Layer 5: Application service + templates (`apps/api/src/mail/email.service.ts` + `email-templates.ts`)
+
+**`EmailTemplateRegistry`** — map of `templateId` to `{ subject(variables), text(variables), html(variables) }`.
+
+**`EmailService`** — single public method:
+
+```ts
+await emailService.sendEmail({
+  templateId: 'password-reset',
+  to: 'ada@example.com',
+  variables: { name: 'Ada', resetUrl: 'https://app.example.com/reset-password?token=abc' },
+});
+```
+
+It renders subject/text/html from the template registry, computes the dedup key, and delegates to `EmailSender.send()`.
+
+**Built-in templates:**
+- `verify-email` — verification link (existing content moved here)
+- `welcome-credentials` — temp password (existing content moved here)
+- `password-reset` — reset link + expiry
+- `forgot-password` — same as password-reset (alias), or separate if copy differs
+
+New email types: add one entry to `EmailTemplateRegistry`; no changes to sending logic.
+
+New providers: implement `EmailProvider`, add to `EmailProvider` list in `EmailSender`; no changes to `EmailService` or templates.
 
 ---
 
-## Web (Next.js) changes
+## Configuration & secrets
 
-- `apps/web/app/sign-up/page.tsx`: on success show "Check your email to verify your account before signing in" (no dashboard redirect, no JWT).
-- `apps/web/app/sign-in/page.tsx`: display 401 message "Please verify your email..." with a "Resend verification email" link/action; keep OAuth buttons.
-- New `apps/web/app/verify-email/page.tsx` (optional, client): reads `?token=`, calls `GET /api/auth/verify-email?token=`, shows success/failure, then redirects to dashboard. **Alternative (simpler):** the API `GET /auth/verify-email` sets the cookie and 303-redirects to dashboard directly — no web page needed. Chosen: **API handles it directly and redirects**; no web verify page required for MVP. (Link in email points to API.)
-- New "Resend verification email" action → `POST /api/auth/verify-email/resend`.
-- Keep proxy role-based redirect behavior.
+| Env var | Required | Default | Notes |
+|---------|----------|---------|-------|
+| `ZEPTOMAIL_API_KEY` | Yes (for ZeptoMail) | — | From Zoho ZeptoMail dashboard |
+| `ZEPTOMAIL_FROM_EMAIL` | Yes (for ZeptoMail) | — | Verified sender address |
+| `ZEPTOMAIL_API_URL` | No | `https://api.zeptomail.com/v1.1/email` | Override for testing |
+| `SMTP_HOST` | Yes (for SMTP) | — | |
+| `SMTP_PORT` | No | `587` | `465` = implicit TLS |
+| `SMTP_USER` | Yes (for SMTP) | — | |
+| `SMTP_PASS` | Yes (for SMTP) | — | |
+| `MAIL_FROM` | No | `SMTP_USER` | Fallback from address |
+| `EMAIL_PROVIDER_ORDER` | No | `zeptomail,smtp` | Comma-separated provider names |
+| `FRONTEND_URL` | Yes | `http://localhost:3000` | For reset/verify URLs |
 
----
-
-## Security & privacy
-
-- Token = SHA-256 hash in DB; raw token only in email and transiently in memory.
-- Short expiry (24h), single-use, revoked-on-resend.
-- Resend rate limit (3/hour/email) + generic responses to prevent email enumeration & bombing.
-- `Set-Cookie`: httpOnly, secure (production), sameSite=strict, 7 days (existing).
-- Never log token or email body; log recipient + subject only (existing MailService pattern).
-- Token in URL query: mitigated by short expiry + single-use + direct navigation (no Referer leak to third parties); don't log query strings.
-- HTTPS required in production; enforce `secure` cookie flag.
-- OAuth email treated as verified by provider; no local token for OAuth accounts.
+Secrets are read only inside provider `isConfigured`/`send` methods, never logged. Error messages exclude API keys and passwords. `MAIL_FROM_NAME` optional (default `CreatorsRewards`).
 
 ---
 
-## Edge cases & handling
+## Forgot-password / password-reset flow
 
-| Case | Handling |
-|------|----------|
-| Register with existing email | 400 generic (existing behavior) |
-| Sign in wrong password / missing user | 401 generic (existing behavior) |
-| Sign in unverified | 401 "verify your email" + resend link |
-| Sign in OAuth-only user with password | 401 "Invalid email or password" (existing: no passwordHash) |
-| Expired token clicked | 410/400, offer resend |
-| Used token clicked again | 410 "already used" |
-| Resend spam | 3/hr rate limit + 429 |
-| Token for deleted/inactive user | lookup fails → 400 |
-| Concurrent verify + resend | token single-use + revoke-on-resend prevents double verification |
-| Stale JWT from pre-verification users | API `VerifiedEmailGuard` 403s; frontend routes to sign-in |
-| SMTP/ZeptoMail not configured | `send()` throws → register returns 500 but user remains pending; user can request resend. At least one of ZeptoMail API key or SMTP creds must be set. |
-| User already verified signs up again | duplicate email 400 |
+1. User submits email to `POST /auth/forgot-password`.
+2. `AuthService.forgotPassword(email)`:
+   - Looks up user by email (generic response — no enumeration).
+   - Creates `PasswordResetToken` (tokenHash SHA-256, expiresAt = now + 1h, revokes prior tokens for user).
+   - Calls `emailService.sendEmail({ templateId: 'password-reset', to, variables: { name, resetUrl } })`.
+   - Email send failure: token remains in DB; user can request resend. Returns success regardless (generic message).
+3. User clicks link → `GET /auth/reset-password?token=xxx`:
+   - Validates tokenHash, unused, unrevoked, unexpired.
+   - Shows reset-password form (frontend).
+4. User submits new password → `POST /auth/reset-password`:
+   - Validates token, hashes new password, updates `User.passwordHash`, marks token used, clears `mustChangePassword` if set.
+5. Resend rate-limited (same 3/hr pattern as verify-email).
 
 ---
 
-## Failure & retry
+## Retry & fallback rules (clear)
 
-- `send()` failure: try ZeptoMail HTTPS API first; on failure fall back to nodemailer SMTP if configured. If both fail or neither is configured, register returns 500 but user remains PENDING_VERIFICATION — user can request resend later (retry path).
-- Resend rate-limited: return 429 "Too many requests. Try again later."
-- Verify endpoint down: token link returns error; user can resend; token remains valid until expiry.
-- Token cleanup: periodic delete of expired/used tokens (document as a scheduled job, out of MVP scope; can be a manual `DELETE ... WHERE expiresAt < now()`).
+| Error type | Same provider retry? | Switch to next provider? | Log level |
+|------------|---------------------|-------------------------|-----------|
+| Network timeout / ECONNREFUSED / ECONNRESET | Yes, up to `MAX_PROVIDER_RETRIES` (2) | Yes, after retries exhausted | `error` per attempt |
+| HTTP 4xx (auth, config, bad request) | No | Yes immediately | `error` |
+| HTTP 5xx (provider overloaded) | Yes, up to `MAX_PROVIDER_RETRIES` | Yes after retries | `warn` |
+| All providers exhausted | — | — | `error` + throw `EmailSendError` |
+
+Dedup key prevents re-sending the same email within the TTL window even if caller retries at the application level.
+
+---
+
+## Error handling & logging
+
+- Log recipient + subject + templateId only. Never log token, reset link, API key, or SMTP password.
+- Provider-specific errors wrapped with provider name: `ZeptoMailProviderError`, `SmtpProviderError`.
+- Top-level `EmailSendError` aggregates all provider failures.
+- Callers decide: `forgotPassword` swallows send errors (token remains valid, user can resend); `verifyEmail` swallows send errors (token remains valid); other features may throw.
+
+---
+
+## Tests
+
+**Unit** (`apps/api/src/mail/`):
+- `email-provider.interface.ts` — no test needed (interface)
+- `zeptomail.provider.spec.ts` — builds correct payload/headers, throws on non-2xx, `isConfigured` false when env missing
+- `smtp.provider.spec.ts` — calls nodemailer `sendMail` with correct args, `isConfigured` false when env missing
+- `email-idempotency.spec.ts` — allows first send, blocks duplicate within TTL, allows after TTL expiry, different keys independent
+- `email-sender.spec.ts` — sends via first configured provider, falls back to second on first failure, skips unconfigured providers, throws when all fail, dedup blocks second call
+- `email.service.spec.ts` — renders correct subject/text/html for each templateId, passes variables, computes dedup key
+- `mail.service.spec.ts` (existing) — update or replace to test new `EmailService`/`EmailSender`; keep coverage for verify-email + welcome-credentials
+
+**E2E** (`apps/api/test/auth.e2e-spec.ts`):
+- Forgot password: POST returns generic success, creates `PasswordResetToken`, token works for reset, expired token rejected, used token rejected, wrong password hash not returned
+- Resend rate limit: 4th resend → 429
+
+**Web:** `check-types` + `lint` + `build` (no test script in web)
 
 ---
 
 ## Acceptance criteria
 
-1. **Account creation:** Registering with a new email creates user with `accountStatus = PENDING_VERIFICATION`, sends a verification email with a single-use link, and returns no JWT.
-2. **Verification link:** Clicking the link marks `accountStatus = ACTIVE`, sets `emailVerifiedAt`, issues a fresh httpOnly JWT cookie, and redirects to the dashboard. Token is single-use (second click fails).
-3. **Sign-in gate:** Signing in with email+password while unverified returns 401 and does not set a JWT; signing in after verification succeeds and sets JWT.
-4. **Resend:** "Resend verification email" sends a new link; old token revoked; max 3 resends/hour per email; generic response (no email enumeration).
-5. **OAuth:** OAuth sign-up/sign-in skips verification and is ACTIVE immediately.
-6. **Expiry:** Token older than 24h cannot verify (410).
-7. **No enumeration:** Register/resend/sign-in error responses do not reveal whether an email exists (beyond existing generic messages).
-8. **Tests:** e2e tests cover register→pending, verify→active+JWT, sign-in blocked until verified, resend rate limit, expired token; unit tests for token create/consume/hash.
+1. **Unified interface:** `emailService.sendEmail({ templateId, to, variables })` is the only method features call to send email.
+2. **ZeptoMail primary:** When `ZEPTOMAIL_API_KEY`/`ZEPTOMAIL_FROM_EMAIL` set, emails go via ZeptoMail HTTPS (port 443).
+3. **SMTP fallback:** When ZeptoMail fails or is unconfigured, emails go via SMTP if `SMTP_HOST/USER/PASS` set.
+4. **No duplicate sends:** Same `templateId`+`to`+`variables` within TTL window sends only once.
+5. **Invalid config:** Neither provider configured → clear error listing required env vars.
+6. **Password reset:** Forgot password creates token, reset link verifies token, expired/used token rejected, new password set, token marked used.
+7. **No enumeration:** Forgot-password/resend responses generic (don't reveal email existence).
+8. **Templates separate:** Adding `account-deleted` template requires only a new registry entry, no changes to `EmailService` or providers.
+9. **Providers separate:** Adding `sendgrid.provider.ts` requires only implementing `EmailProvider` and adding to `EmailSender` list.
+10. **Tests pass:** Unit tests cover normal send, API failure, SMTP fallback, invalid config; e2e covers forgot-password/reset/resend.
 
 ---
 
-## Testing plan
+## Implementation task list (for executing agent)
 
-- **Unit** (`apps/api/test/*.spec.ts`): mock PrismaService; test token hashing (SHA-256), create/consume/revoke, expiry check, resend rate limit, mail `sendVerificationEmail` (mock ZeptoMail `fetch` and nodemailer SMTP transporter).
-- **E2E** (`apps/api/test/auth.e2e-spec.ts`): register → expect pending (no cookie); call verify endpoint directly with token → expect ACTIVE + cookie; sign-in before verify → 401; sign-in after verify → 200 + cookie; resend ×4 → 429 on 4th; expired token → 410. Update existing e2e tests that assume register issues a JWT/sign-in works immediately after register.
-- **Web:** lint + check-types + build (no test script in web); manual sign-in/register/verify flow.
-- Run `./scripts/e2e-check.sh` (typecheck → lint → unit → e2e → build) before finishing.
+1. Create `EmailProvider` interface + `SendMailInput` type.
+2. Create `ZeptoMailProvider` and `SmtpProvider` adapters.
+3. Create `EmailIdempotency` class (in-memory Map with TTL).
+4. Create `EmailSender` orchestrator (provider order, retry rules, fallback, dedup).
+5. Create `EmailTemplateRegistry` with `verify-email`, `welcome-credentials`, `password-reset`, `forgot-password` templates (move inline HTML from current `MailService`).
+6. Create `EmailService` with `sendEmail({ templateId, to, variables })` public method.
+7. Refactor `MailService` to delegate to `EmailService` (or replace `MailService` usage in `EmailVerificationService` with `EmailService`).
+8. Add `PasswordResetToken` model to `schema.prisma`; `prisma db push` + `prisma generate`.
+9. Add `forgotPassword`, `resetPassword` to `AuthService`; add routes to `AuthController`.
+10. Add `ZEPTOMAIL_*` env vars to `.env.example`.
+11. Write unit tests (providers, idempotency, sender, service, templates).
+12. Write/update e2e tests (forgot-password, reset-password, resend rate limit).
+13. Run `./scripts/e2e-check.sh` (typecheck → lint → unit → e2e → build).
 
 ---
 
-## Rollout / migration
+## Risks / notes
 
-- Existing users are backfilled to `accountStatus = ACTIVE`, `emailVerifiedAt = now` (decision: legacy users skip verification to avoid lockout). Only registrations created after this feature require verification.
-- Their existing JWTs, if any, remain valid; the `VerifiedEmailGuard` only affects future sign-ins/verification state.
-- Rotate `JWT_SECRET` if you additionally want to invalidate all legacy sessions.
-
----
-
-## Implementation task list (for the executing agent)
-
-1. Add `EmailVerificationToken` model + `emailVerifiedAt` to `schema.prisma`; `prisma db push` + `prisma generate`.
-2. Create `EmailVerificationService` (token create/consume/revoke, SHA-256 hash, expiry, resend rate limit).
-3. Refactor `MailService.send()`: ZeptoMail HTTPS API primary (port 443), nodemailer SMTP fallback. Add `sendViaZeptoMail()` using `fetch` with `ZEPTOMAIL_API_KEY`/`ZEPTOMAIL_FROM_EMAIL`/`ZEPTOMAIL_API_URL`. Keep SMTP env vars and nodemailer for fallback.
-4. Add `sendVerificationEmail` to `MailService` + template (link via `/api/auth/verify-email?token=` through Next.js proxy).
-5. Update `AuthService.register` (pending, no JWT, send verify email) and `AuthService.login` (block unverified).
-6. Update `loginOAuthUser` to mark ACTIVE/verified.
-7. Add controller routes: `GET /auth/verify-email`, `POST /auth/verify-email/resend`; update register/signin responses.
-8. Add `VerifiedEmailGuard`; apply to protected API routes.
-9. Update web sign-in (unverifed message + resend) and sign-up (check-email message); wrap `useSearchParams` in Suspense for Next.js 16 static prerendering.
-10. Add `ZEPTOMAIL_API_KEY`, `ZEPTOMAIL_FROM_EMAIL`, `ZEPTOMAIL_API_URL` to `.env.example`; write tests (unit + e2e).
-11. Run `./scripts/e2e-check.sh`.
+- In-memory dedup is lost on server restart — acceptable for MVP; document as limitation, can migrate to Prisma table later.
+- ZeptoMail won't deliver until credits purchased; SMTP fallback covers this.
+- `EMAIL_PROVIDER_ORDER` parsing should be case-insensitive and ignore unknown providers gracefully.
+- Provider retry backoff: fixed short delay (e.g., 500ms) between retries, no exponential backoff needed for MVP.
+- Do not log `ZEPTOMAIL_API_KEY`, `SMTP_PASS`, or reset tokens anywhere.
+- Web frontend: forgot-password/reset-password pages are Next.js pages that call the API; not in scope of this plan's backend tasks but referenced for route URLs.

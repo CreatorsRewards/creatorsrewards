@@ -1,7 +1,7 @@
 import { UnauthorizedException, BadRequestException } from '@nestjs/common';
 import * as crypto from 'crypto';
 import { PrismaService } from 'src/prisma.service';
-import { MailService } from 'src/mail/mail.service';
+import { EmailService } from 'src/mail/email.service';
 import { EmailVerificationService } from './email-verification.service';
 
 jest.mock('src/prisma.service', () => ({
@@ -20,25 +20,38 @@ function makePrisma() {
       findUnique: jest.fn(),
       update: jest.fn(),
     },
+    passwordResetToken: {
+      updateMany: jest.fn(),
+      create: jest.fn(),
+      findUnique: jest.fn(),
+      update: jest.fn(),
+    },
     $transaction: jest.fn(),
   };
 }
 
-function makeMail() {
-  return { sendVerificationEmail: jest.fn() };
+function makeEmailService() {
+  return {
+    sendEmail: jest
+      .fn<
+        Promise<boolean>,
+        [{ templateId: string; to: string; variables: Record<string, unknown> }]
+      >()
+      .mockResolvedValue(true),
+  };
 }
 
 describe('EmailVerificationService', () => {
   let service: EmailVerificationService;
   let prisma: ReturnType<typeof makePrisma>;
-  let mail: ReturnType<typeof makeMail>;
+  let email: ReturnType<typeof makeEmailService>;
 
   beforeEach(() => {
     prisma = makePrisma();
-    mail = makeMail();
+    email = makeEmailService();
     service = new EmailVerificationService(
       prisma as unknown as PrismaService,
-      mail as unknown as MailService,
+      email as unknown as EmailService,
     );
   });
 
@@ -59,7 +72,6 @@ describe('EmailVerificationService', () => {
       prisma.user.findUnique.mockResolvedValue(baseUser);
       prisma.emailVerificationToken.updateMany.mockResolvedValue({ count: 1 });
       prisma.emailVerificationToken.create.mockResolvedValue({ id: 'token-1' });
-      mail.sendVerificationEmail.mockResolvedValue(undefined);
 
       const token = await service.createAndSendToken('user-1', 'ada@test.com');
 
@@ -78,8 +90,11 @@ describe('EmailVerificationService', () => {
       expect(data.tokenHash.length).toBeGreaterThan(0);
       expect(data.expiresAt).toBeInstanceOf(Date);
       expect(data.expiresAt.getTime()).toBeGreaterThan(Date.now());
-      expect(mail.sendVerificationEmail).toHaveBeenCalledWith({
-        to: 'ada@test.com',
+      expect(email.sendEmail).toHaveBeenCalledTimes(1);
+      const [input] = email.sendEmail.mock.calls[0];
+      expect(input.templateId).toBe('verify-email');
+      expect(input.to).toBe('ada@test.com');
+      expect(input.variables).toMatchObject({
         name: 'Ada Lovelace',
         token,
       });
@@ -172,7 +187,7 @@ describe('EmailVerificationService', () => {
       prisma.user.findUnique.mockResolvedValue(null);
       const result = await service.resend('nope@test.com');
       expect(result.message).toContain('If the email exists');
-      expect(mail.sendVerificationEmail).not.toHaveBeenCalled();
+      expect(email.sendEmail).not.toHaveBeenCalled();
     });
 
     it('returns generic message when already verified', async () => {
@@ -183,25 +198,23 @@ describe('EmailVerificationService', () => {
       });
       const result = await service.resend('ada@test.com');
       expect(result.message).toContain('If the email exists');
-      expect(mail.sendVerificationEmail).not.toHaveBeenCalled();
+      expect(email.sendEmail).not.toHaveBeenCalled();
     });
 
     it('sends a new token when under the rate limit', async () => {
       prisma.user.findUnique.mockResolvedValue(baseUser);
       prisma.emailVerificationToken.updateMany.mockResolvedValue({ count: 0 });
       prisma.emailVerificationToken.create.mockResolvedValue({ id: 't' });
-      mail.sendVerificationEmail.mockResolvedValue(undefined);
 
       const result = await service.resend('ada@test.com');
       expect(result.message).toContain('If the email exists');
-      expect(mail.sendVerificationEmail).toHaveBeenCalled();
+      expect(email.sendEmail).toHaveBeenCalled();
     });
 
     it('rate limits to 3 resends per hour', async () => {
       prisma.user.findUnique.mockResolvedValue(baseUser);
       prisma.emailVerificationToken.updateMany.mockResolvedValue({ count: 0 });
       prisma.emailVerificationToken.create.mockResolvedValue({ id: 't' });
-      mail.sendVerificationEmail.mockResolvedValue(undefined);
 
       await service.resend('ada@test.com');
       await service.resend('ada@test.com');

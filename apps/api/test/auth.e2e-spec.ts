@@ -20,6 +20,14 @@ interface SigninBody {
   mustChangePassword: boolean;
 }
 
+interface ForgotPasswordBody {
+  message: string;
+}
+
+interface ResetPasswordBody {
+  message: string;
+}
+
 function hashToken(token: string): string {
   return crypto.createHash('sha256').update(token).digest('hex');
 }
@@ -41,6 +49,9 @@ describe('Auth (e2e)', () => {
   afterAll(async () => {
     // Clean up test users so the test database is left tidy for the next run.
     await prisma.emailVerificationToken.deleteMany({
+      where: { user: { email: { contains: '@e2e.test' } } },
+    });
+    await prisma.passwordResetToken.deleteMany({
       where: { user: { email: { contains: '@e2e.test' } } },
     });
     await prisma.user.deleteMany({
@@ -289,6 +300,184 @@ describe('Auth (e2e)', () => {
         .post('/auth/verify-email/resend')
         .send({ email: 'does-not-exist@e2e.test' })
         .expect(200);
+    });
+  });
+
+  describe('POST /auth/forgot-password', () => {
+    it('should return generic success and create a reset token', async () => {
+      // Create a user with a password
+      await request(app.getHttpServer()).post('/auth/register').send({
+        email: 'forgot@e2e.test',
+        password: 'password123',
+        fullName: 'Forgot User',
+        role: 'UGC_CREATOR',
+      });
+
+      const res = await request(app.getHttpServer())
+        .post('/auth/forgot-password')
+        .send({ email: 'forgot@e2e.test' })
+        .expect(200);
+
+      const body = res.body as ForgotPasswordBody;
+      expect(body.message).toContain('password reset link was sent');
+
+      // A reset token was created for the user.
+      const user = await prisma.user.findUnique({
+        where: { email: 'forgot@e2e.test' },
+      });
+      const token = await prisma.passwordResetToken.findFirst({
+        where: { userId: user!.id, used: false, revoked: false },
+      });
+      expect(token).not.toBeNull();
+      expect(token!.expiresAt.getTime()).toBeGreaterThan(Date.now());
+    });
+
+    it('should return generic success for non-existent email (no enumeration)', async () => {
+      await request(app.getHttpServer())
+        .post('/auth/forgot-password')
+        .send({ email: 'no-such-user@e2e.test' })
+        .expect(200);
+    });
+
+    it('should return generic success for OAuth-only user (no password)', async () => {
+      // OAuth-only users have no passwordHash, so no reset token should be created
+      await request(app.getHttpServer()).post('/auth/register').send({
+        email: 'oauth@e2e.test',
+        password: 'password123',
+        fullName: 'OAuth User',
+        role: 'UGC_CREATOR',
+      });
+      // Manually remove passwordHash to simulate OAuth-only user
+      await prisma.user.update({
+        where: { email: 'oauth@e2e.test' },
+        data: { passwordHash: null, authProvider: 'google' },
+      });
+
+      await request(app.getHttpServer())
+        .post('/auth/forgot-password')
+        .send({ email: 'oauth@e2e.test' })
+        .expect(200);
+
+      const user = await prisma.user.findUnique({
+        where: { email: 'oauth@e2e.test' },
+      });
+      const tokenCount = await prisma.passwordResetToken.count({
+        where: { userId: user!.id },
+      });
+      expect(tokenCount).toBe(0);
+    });
+  });
+
+  describe('POST /auth/reset-password', () => {
+    it('should reset password with valid token', async () => {
+      // Create a user with a password
+      await request(app.getHttpServer()).post('/auth/register').send({
+        email: 'reset@e2e.test',
+        password: 'oldpassword123',
+        fullName: 'Reset User',
+        role: 'UGC_CREATOR',
+      });
+      const user = await prisma.user.findUnique({
+        where: { email: 'reset@e2e.test' },
+      });
+
+      // Create a reset token directly
+      const rawToken = 'reset-token-e2e-valid';
+      await prisma.passwordResetToken.create({
+        data: {
+          userId: user!.id,
+          tokenHash: hashToken(rawToken),
+          expiresAt: new Date(Date.now() + 60 * 60 * 1000),
+        },
+      });
+
+      const res = await request(app.getHttpServer())
+        .post('/auth/reset-password')
+        .send({ token: rawToken, password: 'newpassword456' })
+        .expect(200);
+
+      const body = res.body as ResetPasswordBody;
+      expect(body.message).toContain('Password reset successfully');
+
+      // Token should be marked used
+      const token = await prisma.passwordResetToken.findFirst({
+        where: { userId: user!.id },
+      });
+      expect(token?.used).toBe(true);
+
+      // User should be able to sign in with new password
+      const signinRes = await request(app.getHttpServer())
+        .post('/auth/signin')
+        .send({ email: 'reset@e2e.test', password: 'newpassword456' })
+        .expect(200);
+      const signinBody = signinRes.body as SigninBody;
+      expect(signinBody.message).toBe('Signed in successfully');
+
+      // Old password should no longer work
+      await request(app.getHttpServer())
+        .post('/auth/signin')
+        .send({ email: 'reset@e2e.test', password: 'oldpassword123' })
+        .expect(401);
+    });
+
+    it('should reject expired reset token', async () => {
+      await request(app.getHttpServer()).post('/auth/register').send({
+        email: 'reset-expired@e2e.test',
+        password: 'password123',
+        fullName: 'Reset Expired User',
+        role: 'UGC_CREATOR',
+      });
+      const user = await prisma.user.findUnique({
+        where: { email: 'reset-expired@e2e.test' },
+      });
+
+      const rawToken = 'reset-token-expired';
+      await prisma.passwordResetToken.create({
+        data: {
+          userId: user!.id,
+          tokenHash: hashToken(rawToken),
+          expiresAt: new Date(Date.now() - 1000), // already expired
+        },
+      });
+
+      await request(app.getHttpServer())
+        .post('/auth/reset-password')
+        .send({ token: rawToken, password: 'newpassword456' })
+        .expect(400);
+    });
+
+    it('should reject used reset token', async () => {
+      await request(app.getHttpServer()).post('/auth/register').send({
+        email: 'reset-used@e2e.test',
+        password: 'password123',
+        fullName: 'Reset Used User',
+        role: 'UGC_CREATOR',
+      });
+      const user = await prisma.user.findUnique({
+        where: { email: 'reset-used@e2e.test' },
+      });
+
+      const rawToken = 'reset-token-used';
+      await prisma.passwordResetToken.create({
+        data: {
+          userId: user!.id,
+          tokenHash: hashToken(rawToken),
+          expiresAt: new Date(Date.now() + 60 * 60 * 1000),
+          used: true, // already used
+        },
+      });
+
+      await request(app.getHttpServer())
+        .post('/auth/reset-password')
+        .send({ token: rawToken, password: 'newpassword456' })
+        .expect(400);
+    });
+
+    it('should reject unknown reset token', async () => {
+      await request(app.getHttpServer())
+        .post('/auth/reset-password')
+        .send({ token: 'unknown-token', password: 'newpassword456' })
+        .expect(400);
     });
   });
 });
