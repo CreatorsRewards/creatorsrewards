@@ -1,182 +1,245 @@
 "use client";
 
-import Link from 'next/link';
-import { ArrowLeft } from 'lucide-react'; // Keep Lucide for UI icons
-// Import brand icons from the Simple Icons (si) pack
-import {SiGoogle, SiYoutube, SiInstagram, SiX, SiTiktok, SiSnapchat } from 'react-icons/si';
+import { Suspense, useState } from "react";
+import Link from "next/link";
+import { useRouter, useSearchParams } from "next/navigation";
+import { ArrowLeft, Mail } from "lucide-react";
+import {
+  SiGoogle,
+  SiYoutube,
+  SiInstagram,
+  SiX,
+  SiTiktok,
+  SiSnapchat,
+} from "react-icons/si";
+import type { IconType } from "react-icons";
+// `import type` so the page file isn't pulled in at runtime. Better still,
+// move `Provider` to a shared types file and import it from there.
+import type { Provider } from "../sign-up/page";
+import { ROLE_DASHBOARD_MAP } from "@/proxy";
+
+import {
+  AuthShell,
+  FONT_BODY,
+  FONT_DISPLAY,
+  FormField,
+  PasswordField,
+  PrimaryButton,
+  TEXT_PRIMARY,
+} from "@/app/components/onboarding/OnboardingParts";
+
+// useSearchParams() requires a Suspense boundary during static prerendering
+// in Next.js 16. Extract it into a child component so the rest of the page
+// can prerender without blocking.
+function RegisteredNotice() {
+  const searchParams = useSearchParams();
+  const registered = searchParams.get("registered") === "1";
+  if (!registered) return null;
+  return (
+    <p
+      className={`mt-4 rounded-lg bg-blue-50 px-3 py-2 text-[14px] leading-5 text-blue-700 ${FONT_BODY}`}
+    >
+      Account created. Check your inbox to verify your email, then sign in
+      here.
+    </p>
+  );
+}
+
+// Add, remove or reorder providers here
+const OAUTH_PROVIDERS: {
+  provider: Provider;
+  label: string;
+  icon: IconType;
+  color: string;
+}[] = [
+  { provider: "google", label: "Google", icon: SiGoogle, color: "#4285F4" },
+  { provider: "youtube", label: "YouTube", icon: SiYoutube, color: "#FF0000" },
+  {
+    provider: "instagram",
+    label: "Instagram",
+    icon: SiInstagram,
+    color: "#E4405F",
+  },
+  { provider: "x", label: "X", icon: SiX, color: "#000000" },
+  { provider: "tiktok", label: "TikTok", icon: SiTiktok, color: "#000000" },
+  {
+    provider: "snapchat",
+    label: "Snapchat",
+    icon: SiSnapchat,
+    color: "#FFFC00",
+  },
+];
 
 export default function SignInPage() {
-  const handleOAuthSignIn = (provider) => {
-    console.log(`Initiating OAuth for: ${provider}`);
+  const router = useRouter();
+  const [email, setEmail] = useState("");
+  const [password, setPassword] = useState("");
+  const [submitting, setSubmitting] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  const handleOAuthSignIn = (provider: Provider) => {
+    // OAuth needs a full browser navigation, not fetch. The Next.js proxy
+    // (/api/auth/:provider) forwards to NestJS.
+    window.location.href = `/api/auth/${provider}`;
   };
 
-  const handleCredentialsSignIn = (e) => {
+  const handleCredentialsSignIn = async (
+    e: React.FormEvent<HTMLFormElement>,
+  ) => {
     e.preventDefault();
-    // Grab values from the form, e.g., via FormData or state
-    console.log('Initiating Email/Password sign in');
+    setError(null);
+    setSubmitting(true);
+
+    try {
+      // The proxy route forwards to NestJS POST /auth/signin
+      const res = await fetch("/api/auth/signin", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ email: email.trim(), password }),
+      });
+      const data = await res.json().catch(() => null);
+
+      if (!res.ok) {
+        const message = Array.isArray(data?.message)
+          ? data.message.join(", ")
+          : data?.message;
+
+        // When the email isn't verified yet, send the user to a dedicated page
+        // where they can resend the verification link instead of showing the
+        // error inline.
+        if (/please verify your email/i.test(message ?? "")) {
+          router.push(
+            `/verify-email?email=${encodeURIComponent(email.trim())}`,
+          );
+          return;
+        }
+
+        setError(message ?? "Incorrect email or password.");
+        return;
+      }
+
+      // Don't log or store the token here. Have the proxy route set it as an
+      // HTTP-only cookie instead, so page scripts can never read it.
+      const destination = data?.mustChangePassword
+        ? "/change-password"
+        : ROLE_DASHBOARD_MAP[data.role] || "/brand";
+
+      router.push(destination);
+    } catch {
+      setError("Something went wrong. Check your connection and try again.");
+    } finally {
+      setSubmitting(false);
+    }
   };
 
   return (
-    <div style={{
-      minHeight: '100vh', 
-      background: 'var(--bg-primary)',
-      display: 'flex', 
-      flexDirection: 'column', 
-      alignItems: 'center', 
-      justifyContent: 'center',
-      padding: '24px',
-      position: 'relative'
-    }}>
-      
-      <div style={{ position: 'absolute', top: '24px', left: '24px' }}>
-        <Link href="/" style={{ 
-          color: 'var(--text-muted)', fontSize: '14px', textDecoration: 'none',
-          display: 'flex', alignItems: 'center', gap: '6px'
-        }}>
-          <ArrowLeft size={16} strokeWidth={2} /> Back to Site
-        </Link>
+    <AuthShell>
+      <Link
+        href="/"
+        className={`flex items-center gap-1.5 self-start text-[14px] leading-5 ${FONT_BODY} ${TEXT_PRIMARY}/60 no-underline transition-colors hover:text-(--figma-text-primary)`}
+      >
+        <ArrowLeft size={16} strokeWidth={2} aria-hidden="true" /> Back to Site
+      </Link>
+
+      <div className="mt-4">
+        <span
+          className={`inline-flex h-10 items-center gap-1.5 rounded-2xl bg-(--figma-pink) px-3.5 text-[14px] font-bold leading-5 ${FONT_BODY} text-(--figma-bg-page)`}
+        >
+          <span aria-hidden="true">👋</span> Good to see you again
+        </span>
+        <h1
+          className={`mt-4 text-[28px] font-medium leading-9 ${FONT_DISPLAY} ${TEXT_PRIMARY}`}
+        >
+          Welcome back
+        </h1>
+        <p className={`mt-0.5 text-[16px] leading-6 ${FONT_BODY} ${TEXT_PRIMARY}/60`}>
+          Log in to keep earning
+        </p>
       </div>
 
-      <div style={{
-        width: '100%', maxWidth: '400px',
-        background: 'var(--bg-card)', 
-        border: '1px solid var(--border)',
-        borderRadius: '16px', 
-        padding: '40px',
-      }}>
-        
-        <div style={{ textAlign: 'center', marginBottom: '32px' }}>
-          <h1 style={{ fontFamily: 'var(--font-display)', fontSize: '24px', fontWeight: 700, marginBottom: '8px' }}>
-            Welcome Back
-          </h1>
-          <p style={{ color: 'var(--text-muted)', fontSize: '14px' }}>
-            Sign in to your creator account
+      <Suspense fallback={null}>
+        <RegisteredNotice />
+      </Suspense>
+
+      <form
+        onSubmit={handleCredentialsSignIn}
+        className="mt-6 flex flex-1 flex-col gap-4"
+      >
+        {error && (
+          <p role="alert" className="rounded-lg bg-red-50 px-3 py-2 text-[14px] leading-5 text-red-700">
+            {error}
           </p>
-        </div>
+        )}
 
-        {/* --- CREDENTIALS FORM --- */}
-        <form onSubmit={handleCredentialsSignIn} style={{ display: 'flex', flexDirection: 'column', gap: '16px', marginBottom: '24px' }}>
-          <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
-            <label htmlFor="identifier" style={{ fontSize: '14px', fontWeight: 500 }}>
-              Email or Username
-            </label>
-            <input 
-              id="identifier"
-              name="identifier"
-              type="text" 
-              placeholder="you@example.com" 
-              required
-              style={{ 
-                width: '100%', padding: '12px', borderRadius: '8px', 
-                border: '1px solid var(--border)', background: 'transparent',
-                boxSizing: 'border-box'
-              }} 
-            />
-          </div>
+        <FormField
+          id="email"
+          label="EMAIL"
+          type="email"
+          inputMode="email"
+          autoComplete="email"
+          placeholder="amara@email.com"
+          value={email}
+          onChange={setEmail}
+        />
 
-          <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-              <label htmlFor="password" style={{ fontSize: '14px', fontWeight: 500 }}>
-                Password
-              </label>
-              <Link href="/forgot-password" style={{ fontSize: '12px', color: 'var(--text-muted)', textDecoration: 'none' }}>
-                Forgot?
-              </Link>
-            </div>
-            <input 
-              id="password"
-              name="password"
-              type="password" 
-              placeholder="••••••••" 
-              required
-              style={{ 
-                width: '100%', padding: '12px', borderRadius: '8px', 
-                border: '1px solid var(--border)', background: 'transparent',
-                boxSizing: 'border-box'
-              }} 
-            />
-          </div>
+        <PasswordField
+          id="password"
+          label="PASSWORD"
+          autoComplete="current-password"
+          placeholder="••••••••••••"
+          value={password}
+          onChange={setPassword}
+        />
 
-          <button 
-            type="submit"
-            style={{ 
-              width: '100%', padding: '12px', borderRadius: '8px', 
-              background: 'var(--text-primary, #000)', color: 'var(--bg-primary, #fff)', 
-              fontWeight: 600, border: 'none', cursor: 'pointer', marginTop: '8px'
-            }}
+        <Link
+          href="/forgot-password"
+          className={`self-end text-[16px] font-bold leading-5 ${FONT_BODY} text-(--figma-pink) no-underline hover:opacity-80`}
+        >
+          Forgot password?
+        </Link>
+
+        <PrimaryButton
+          type="submit"
+          loading={submitting}
+          disabled={!email.trim() || !password}
+        >
+          Log In
+        </PrimaryButton>
+      </form>
+
+      <p
+        className={`mt-4 text-center text-[16px] font-bold leading-6 ${FONT_BODY} text-(--figma-pink)`}
+      >
+        Don&apos;t have an account?{" "}
+        <Link href="/sign-up" className="no-underline hover:opacity-80">
+          Sign Up
+        </Link>
+      </p>
+
+      {/* OAuth: keep provider sign-in alongside email + password */}
+      <div className="mt-8">
+        <div className="flex items-center gap-3">
+          <div className="h-px flex-1 bg-black/10" />
+          <span
+            className={`text-[12px] uppercase tracking-wider ${FONT_BODY} ${TEXT_PRIMARY}/50`}
           >
-            Sign In
-          </button>
-        </form>
-
-        {/* --- DIVIDER --- */}
-        <div style={{ display: 'flex', alignItems: 'center', gap: '12px', marginBottom: '24px' }}>
-          <div style={{ flex: 1, height: '1px', background: 'var(--border)' }} />
-          <span style={{ fontSize: '12px', color: 'var(--text-muted)', textTransform: 'uppercase', letterSpacing: '0.05em' }}>
             Or continue with
           </span>
-          <div style={{ flex: 1, height: '1px', background: 'var(--border)' }} />
+          <div className="h-px flex-1 bg-black/10" />
         </div>
-
-        {/* --- OAUTH BUTTONS --- */}
-        <div style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
-          
-          <button 
-            type="button"
-            className="btn-ghost" 
-            style={{ width: '100%', display: 'flex', alignItems: 'center', gap: '8px', justifyContent: 'center', border: '1px solid var(--border)', padding: '12px', borderRadius: '8px', cursor: 'pointer', background: 'transparent' }}
-            onClick={() => handleOAuthSignIn('google')}
-          >
-            <SiGoogle size={18} color="#4285F4" /> Continue with Google
-          </button>
-
-          <button 
-            type="button"
-            className="btn-ghost" 
-            style={{ width: '100%', display: 'flex', alignItems: 'center', gap: '8px', justifyContent: 'center', border: '1px solid var(--border)', padding: '12px', borderRadius: '8px', cursor: 'pointer', background: 'transparent' }}
-            onClick={() => handleOAuthSignIn('youtube')}
-          >
-            <SiYoutube size={18} color="#FF0000" /> Continue with YouTube
-          </button>
-
-          <button 
-            type="button"
-            className="btn-ghost" 
-            style={{ width: '100%', display: 'flex', alignItems: 'center', gap: '8px', justifyContent: 'center', border: '1px solid var(--border)', padding: '12px', borderRadius: '8px', cursor: 'pointer', background: 'transparent' }}
-            onClick={() => handleOAuthSignIn('instagram')}
-          >
-            <SiInstagram size={18} color="#E4405F" /> Continue with Instagram
-          </button>
-
-          <button 
-            type="button"
-            className="btn-ghost" 
-            style={{ width: '100%', display: 'flex', alignItems: 'center', gap: '8px', justifyContent: 'center', border: '1px solid var(--border)', padding: '12px', borderRadius: '8px', cursor: 'pointer', background: 'transparent' }}
-            onClick={() => handleOAuthSignIn('twitter')}
-          >
-            <SiX size={18} color="#000000" /> Continue with X
-          </button>
-
-          <button 
-            type="button"
-            className="btn-ghost" 
-            style={{ width: '100%', display: 'flex', alignItems: 'center', gap: '8px', justifyContent: 'center', border: '1px solid var(--border)', padding: '12px', borderRadius: '8px', cursor: 'pointer', background: 'transparent' }}
-            onClick={() => handleOAuthSignIn('tiktok')}
-          >
-            <SiTiktok size={18} color="#000000" /> Continue with TikTok
-          </button>
-
-          <button 
-            type="button"
-            className="btn-ghost" 
-            style={{ width: '100%', display: 'flex', alignItems: 'center', gap: '8px', justifyContent: 'center', border: '1px solid var(--border)', padding: '12px', borderRadius: '8px', cursor: 'pointer', background: 'transparent' }}
-            onClick={() => handleOAuthSignIn('snapchat')}
-          >
-            <SiSnapchat size={18} color="#FFFC00" /> Continue with Snapchat
-          </button>
-
+        <div className="mt-3 grid grid-cols-2 gap-3">
+          {OAUTH_PROVIDERS.map(({ provider, label, icon: Icon, color }) => (
+            <button
+              key={provider}
+              type="button"
+              className="btn-ghost w-full"
+              onClick={() => handleOAuthSignIn(provider)}
+            >
+              <Icon size={18} color={color} /> {label}
+            </button>
+          ))}
         </div>
-        </div>
-    </div>
+      </div>
+    </AuthShell>
   );
 }

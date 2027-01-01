@@ -1,0 +1,13 @@
+name: repomap
+on: pull_request
+concurrency:
+  group: repomap-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - run: python3 scripts/repomap.py check origin/${{ github.base_ref }}
