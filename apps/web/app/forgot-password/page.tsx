@@ -31,26 +31,20 @@ export default function ForgotPasswordPage() {
     const resetHref = `/reset-password?email=${encodeURIComponent(trimmed)}`;
 
     try {
-      // The proxy route forwards to NestJS POST /auth/forgot-password
+      // The proxy route forwards to NestJS POST /auth/forgot-password,
+      // which re-issues a reset link to the email.
       const res = await fetch("/api/auth/forgot-password", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ email: trimmed }),
       });
 
-      // The Nest API doesn't implement /auth/forgot-password yet — continue in
-      // client-side mock mode so the reset-code flow can still be exercised.
-      if (res.status === 404) {
-        router.push(resetHref);
-        return;
-      }
-
       if (!res.ok) {
         const data = await res.json().catch(() => null);
         const message = Array.isArray(data?.message)
           ? data.message.join(", ")
           : data?.message;
-        setError(message ?? "We couldn't send the code. Please try again.");
+        setError(message ?? "We couldn't send the link. Please try again.");
         return;
       }
 
@@ -72,7 +66,7 @@ export default function ForgotPasswordPage() {
         Reset your password
       </h1>
       <p className={`mt-2 text-[16px] leading-6 ${FONT_BODY} ${TEXT_PRIMARY}/70`}>
-        Enter the email tied to your account and we&apos;ll send a code.
+        Enter the email tied to your account and we&apos;ll send a link.
       </p>
 
       <form onSubmit={handleSubmit} className="mt-8 flex flex-1 flex-col gap-5">

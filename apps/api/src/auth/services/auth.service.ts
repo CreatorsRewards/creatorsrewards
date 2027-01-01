@@ -2,6 +2,7 @@ import {
   BadRequestException,
   Injectable,
   InternalServerErrorException,
+  Logger,
   UnauthorizedException,
 } from '@nestjs/common';
 import { JwtService } from '@nestjs/jwt';
@@ -11,6 +12,10 @@ import { User } from '../../generated/prisma/client';
 import { LoginDto, RegisterDto } from '../dto/local-auth.dto';
 import * as bcrypt from 'bcrypt';
 import { EmailVerificationService } from './email-verification.service';
+import { EmailService } from 'src/mail/email.service';
+import * as crypto from 'crypto';
+
+const PASSWORD_RESET_TTL_MS = 60 * 60 * 1000; // 1 hour
 
 @Injectable()
 export class AuthService {
@@ -18,7 +23,10 @@ export class AuthService {
     private readonly jwt: JwtService,
     private readonly prisma: PrismaService,
     private readonly emailVerification: EmailVerificationService,
+    private readonly email: EmailService,
   ) {}
+
+  private readonly logger = new Logger(AuthService.name);
 
   async loginOAuthUser(profile: OAuthUser): Promise<{ accessToken: string }> {
     try {
@@ -187,5 +195,153 @@ export class AuthService {
    */
   issueAccessToken(user: Pick<User, 'id' | 'email' | 'role'>): string {
     return this.jwt.sign({ sub: user.id, email: user.email, role: user.role });
+  }
+
+  // --- PASSWORD RESET ---
+
+  /**
+   * Initiates a password reset for the given email. Returns a generic success
+   * message regardless of whether the email exists (prevents email
+   * enumeration). Creates a single-use PasswordResetToken and sends a reset
+   * link via EmailService. If email sending fails, the token remains in the
+   * database so the user can request a resend.
+   */
+  async forgotPassword(email: string): Promise<{ message: string }> {
+    const user = await this.prisma.user.findUnique({ where: { email } });
+
+    if (!user) {
+      // Generic response: don't reveal whether the email exists.
+      return {
+        message:
+          'If an account exists for that email, a password reset link was sent.',
+      };
+    }
+
+    // Only local accounts with a password can reset via email.
+    if (!user.passwordHash) {
+      return {
+        message:
+          'If an account exists for that email, a password reset link was sent.',
+      };
+    }
+
+    // Revoke any existing unredeemed reset tokens for this user.
+    await this.prisma.passwordResetToken.updateMany({
+      where: { userId: user.id, used: false, revoked: false },
+      data: { revoked: true },
+    });
+
+    const token = crypto.randomBytes(32).toString('hex');
+    const tokenHash = crypto.createHash('sha256').update(token).digest('hex');
+    const expiresAt = new Date(Date.now() + PASSWORD_RESET_TTL_MS);
+
+    await this.prisma.passwordResetToken.create({
+      data: { userId: user.id, tokenHash, expiresAt },
+    });
+
+    const appUrl = (
+      process.env.FRONTEND_URL ?? 'http://localhost:3000'
+    ).replace(/\/$/, '');
+    const resetUrl = `${appUrl}/reset-password?token=${token}`;
+
+    try {
+      await this.email.sendEmail({
+        templateId: 'password-reset',
+        to: email,
+        variables: {
+          name: user.fullName ?? undefined,
+          resetUrl,
+          expiresIn: '1 hour',
+        },
+      });
+    } catch (err) {
+      // Token is already stored, so the user can reset (or request resend)
+      // even if this email never arrived. Log and continue.
+      this.logger.error(
+        `Password reset email to ${email} failed: ${(err as Error).message}`,
+      );
+    }
+
+    return {
+      message:
+        'If an account exists for that email, a password reset link was sent.',
+    };
+  }
+
+  /**
+   * Resets the user's password using a single-use reset token. Validates the
+   * token, hashes the new password, updates the user, and marks the token
+   * used.
+   */
+  async resetPassword(
+    token: string,
+    newPassword: string,
+  ): Promise<{ message: string }> {
+    const tokenHash = crypto.createHash('sha256').update(token).digest('hex');
+
+    const record = await this.prisma.passwordResetToken.findUnique({
+      where: { tokenHash },
+      include: { user: true },
+    });
+
+    if (!record || record.used || record.revoked) {
+      throw new BadRequestException('Invalid or expired reset token.');
+    }
+    if (record.expiresAt < new Date()) {
+      throw new BadRequestException('Reset token has expired.');
+    }
+    if (!record.user || !record.user.passwordHash) {
+      throw new BadRequestException('Invalid reset token.');
+    }
+
+    const saltRounds = 10;
+    const passwordHash = await bcrypt.hash(newPassword, saltRounds);
+
+    await this.prisma.$transaction([
+      this.prisma.passwordResetToken.update({
+        where: { id: record.id },
+        data: { used: true },
+      }),
+      this.prisma.user.update({
+        where: { id: record.userId },
+        data: {
+          passwordHash,
+          mustChangePassword: false,
+        },
+      }),
+    ]);
+
+    return { message: 'Password reset successfully. You can now sign in.' };
+  }
+
+  /**
+   * Validates a password-reset token without consuming it (used to pre-check
+   * an emailed link before showing the password form). Returns a result object
+   * so the controller can map valid/invalid to HTTP status cleanly.
+   */
+  async verifyResetToken(
+    token: string,
+  ): Promise<{ valid: boolean; message?: string }> {
+    const tokenHash = crypto.createHash('sha256').update(token).digest('hex');
+
+    const record = await this.prisma.passwordResetToken.findUnique({
+      where: { tokenHash },
+      include: { user: true },
+    });
+
+    if (!record || record.used || record.revoked) {
+      return {
+        valid: false,
+        message: 'This reset link has expired or is invalid.',
+      };
+    }
+    if (record.expiresAt < new Date()) {
+      return { valid: false, message: 'This reset link has expired.' };
+    }
+    if (!record.user || !record.user.passwordHash) {
+      return { valid: false, message: 'This reset link is invalid.' };
+    }
+
+    return { valid: true };
   }
 }

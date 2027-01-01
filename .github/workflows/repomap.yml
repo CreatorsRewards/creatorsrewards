@@ -1,5 +1,8 @@
 name: repomap
 on: pull_request
+concurrency:
+  group: repomap-${{ github.ref }}
+  cancel-in-progress: true
 jobs:
   check:
     runs-on: ubuntu-latest
